@@ -88,6 +88,12 @@ CoAPを使うときは、ほかに2つのファイルを置く。どちらも本
 
 `map.rb` に渡すと、`lost` のうち家に届いていたものを「行きだけ届いた」に分ける。連番が同じで、時刻の差が10秒以内の行を同じpingとみなす。
 
+## ビーコン (`e220 beacon` が書く)
+タブ区切り。`map.rb` は読まない。`time` は見やすくするための現地時刻。
+
+- `beacon-send-YYYYMMDD.tsv`: `unix_ms time event seq value`。`event` は `sent`、`busy` (混雑で送らなかった)、`unknown` (モデムの返事がない)、`refused`、`start`、`stop`、`connect`、`disconnect`
+- `beacon-listen-YYYYMMDD.tsv`: `unix_ms time port event seq value rssi_dbm noise_dbm place detail`。`event` は `beacon`、`other` (ほかの自分たちの電波)、`unreadable` (`detail` に16進)、`noise`、`place` (場所を変えた)、`start`、`stop`、`connect`、`disconnect`。2つのドングルが同じ電波を受けたら2行になる
+
 ## 地図を作る
 ```
 ruby map.rb 記録.gpx tab5.csv logs/home-20260101.csv --home 緯度,経度

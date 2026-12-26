@@ -16,12 +16,12 @@ const MARKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'
 /// A receiver without news for this long is taken off, unless all are.
 const GONE_MS: u64 = 300_000;
 
-const GREEN: u8 = 32;
-const YELLOW: u8 = 33;
-const RED: u8 = 31;
-const CYAN: u8 = 36;
-const DIM: u8 = 90;
-const BOLD: u8 = 1;
+pub const GREEN: u8 = 32;
+pub const YELLOW: u8 = 33;
+pub const RED: u8 = 31;
+pub const CYAN: u8 = 36;
+pub const DIM: u8 = 90;
+pub const BOLD: u8 = 1;
 
 struct Ping {
     ms: u64,
@@ -179,7 +179,7 @@ fn time(line: &str) -> Option<u64> {
     line.split([',', '\t']).next()?.parse().ok()
 }
 
-fn printable(s: &str) -> String {
+pub fn printable(s: &str) -> String {
     s.replace(char::is_control, ".")
 }
 
@@ -196,7 +196,7 @@ fn level(rssi: Option<i64>) -> u8 {
     }
 }
 
-fn color(text: &str, codes: &[u8]) -> String {
+pub fn color(text: &str, codes: &[u8]) -> String {
     let codes: Vec<_> = codes.iter().map(u8::to_string).collect();
     format!("\x1b[{}m{text}\x1b[0m", codes.join(";"))
 }
@@ -217,7 +217,7 @@ fn width(text: &str) -> usize {
     width
 }
 
-fn pad(text: &str, size: usize) -> String {
+pub fn pad(text: &str, size: usize) -> String {
     text.to_string() + &" ".repeat(size.saturating_sub(width(text)))
 }
 
@@ -291,7 +291,7 @@ fn follow_remote(host: &str, send: &Sender<(String, Option<String>)>) {
     }
 }
 
-fn rows() -> usize {
+pub fn rows() -> usize {
     // SAFETY: winsize is plain data that the call fills in.
     let size = unsafe {
         let mut size: libc::winsize = std::mem::zeroed();

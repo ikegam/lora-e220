@@ -1,5 +1,6 @@
 //! Command line tool for the modem on a Linux serial port.
 
+mod beacon;
 mod coap;
 mod config;
 mod home;
@@ -67,6 +68,11 @@ PORT may be the --raw PATH of a running 'net'.
                                           only ping and the given ports pass.
                                           PATH: serial port for 'home' and
                                           such, to use the radio as well
+  beacon send PORT --value 0..15 [--every 2] [--logs DIR]
+                                          send 4 bits again and again
+  beacon listen PORT... [--every 2] [--logs DIR]
+                                          wait for them, on one screen; a line
+                                          typed there names the place
   status PORT                             noise and status; a packet arriving
                                           at that moment is lost
 
@@ -476,6 +482,7 @@ fn run() -> Result<()> {
     match command.as_str() {
         "info" => config::info(&mut args),
         "config" => config::run(&mut args),
+        "beacon" => beacon::run(&mut args),
         "home" => home::run(&mut args),
         "listen" => listen::run(&mut args),
         "watch" => watch::run(&mut args),

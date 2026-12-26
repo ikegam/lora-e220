@@ -28,6 +28,8 @@ e220 ping /dev/ttyUSB0 --from 4 --to 1
 e220 send /dev/ttyUSB0 --from 4 --to 1 --text こんにちは
 e220 send /dev/ttyUSB0 --to 65535 --hex "01 02 03"
 e220 status /dev/ttyUSB0
+e220 beacon send /dev/ttyUSB0 --value 9
+e220 beacon listen /dev/ttyUSB0 /dev/ttyUSB1 --logs ../logs
 
 # 記録を1画面で見る (ドングルは使わない)
 e220 watch session.local --logs ../logs
@@ -55,6 +57,10 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 ### 返事役 (`home`)
 pingに返事をし、文字を受け、打った文字を送り、速度測定に答え、[記録](../docs/log-format.md)を書く。`lora0-raw` を使うときは、文字をCoAPで送り、届かなければ預かる ([14](../exp/14-coap.md))。サービスにもできる ([13](../exp/13-ip-over-lora.md#返事役も常設する))。
 
+### 遠くへ4ビットだけ (`beacon`)
+`send` は同じ値を送り続け、`listen` は受信率と、値が確定したかを1画面に出す。ドングルを抜いても、挿し直せば続ける。`send` のサービスは `lora-beacon.service`。手順は [exp/15](../exp/15-one-way-beacon.md)。
+
+### IPを運ぶ (`net`)
 `net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--raw` を付けると、IP以外のパケットをほかのプログラムがシリアルポートのように使える。使い方は [exp/13](../exp/13-ip-over-lora.md)。
 
 ライブラリの `coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリと `e220 home` が使う。[exp/14](../exp/14-coap.md)。

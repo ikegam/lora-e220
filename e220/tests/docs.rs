@@ -1,5 +1,6 @@
 //! The examples in docs/protocol.md, read from the document itself.
 
+use e220::beacon::Beacon;
 use e220::coap::{Handled, Post, Server};
 use e220::protocol::{Decoder, Kind, Packet, Rx, Text};
 
@@ -53,4 +54,12 @@ fn coap_examples_match_the_document() {
     assert_eq!(request, coap_example("「公園」)"));
     let handled = Server::default().receive(0, ([10, 220, 0, 3], 5683), &request, "");
     assert_eq!(handled, Handled::Request { reply: Some(coap_example("返事")), post: Some(post) });
+}
+
+#[test]
+fn beacon_example_matches_the_document() {
+    let doc = include_str!("../../docs/protocol.md");
+    let line = doc.lines().find_map(|l| l.strip_prefix("値9、連番 1234 (16進)")).unwrap();
+    let bytes: Vec<_> = line.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
+    assert_eq!(bytes, Beacon { value: 9, seq: 0x1234 }.encode());
 }

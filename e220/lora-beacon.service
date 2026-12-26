@@ -1,0 +1,19 @@
+# Sends 4 bits all day for the one-way test (exp/15). Takes the dongle away
+# from lora0; starting lora0 or lora-home again ends this. Not to be enabled.
+[Unit]
+Description=Sends the LoRa beacon
+Conflicts=lora0.service lora-home.service
+# So that they have let go of the port first.
+After=lora0.service lora-home.service
+StartLimitIntervalSec=0
+
+[Service]
+# PORT, the same file as for lora0
+EnvironmentFile=%h/.config/lora0.conf
+# VALUE=0..15
+EnvironmentFile=%h/.config/lora-beacon.conf
+# The computer stays awake meanwhile, also with its lid closed.
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle:handle-lid-switch --who=lora-beacon --why="LoRa beacon" \
+  %h/.local/bin/e220 beacon send ${PORT} --value ${VALUE} --logs %h/work/lora-e220/logs
+Restart=always
+RestartSec=5

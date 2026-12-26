@@ -6,6 +6,7 @@
 //!
 //! - [`Modem`] sends and receives in normal mode.
 //! - [`Configurator`] reads and writes the settings in configuration mode.
+//! - [`beacon`] has the packet of the one-way test at the edge of the range.
 //! - [`coap`] has text messages over CoAP, with a queue for those that wait.
 //! - [`ip`] carries IPv4 packets, for a network interface.
 //! - [`protocol`] has the packets of the range test and text messages.
@@ -17,6 +18,7 @@ extern crate alloc;
 #[cfg(any(test, all(feature = "linux", target_os = "linux")))]
 extern crate std;
 
+pub mod beacon;
 pub mod coap;
 mod config;
 mod configurator;

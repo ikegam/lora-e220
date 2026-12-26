@@ -1,6 +1,6 @@
 //! The files that `home` and `listen` write. docs/log-format.md describes them.
 
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -67,12 +67,23 @@ impl Logs {
 
     /// Adds a line to `KIND-DAY.EXTENSION`, after `header` if the file is new.
     pub fn add(&self, kind: &str, extension: &str, header: &str, at_ms: u64, line: &str) -> io::Result<()> {
+        self.append(kind, extension, header, at_ms, line).map(|_| ())
+    }
+
+    /// Like `add`, and waits until it is on the disk: it stays there even if
+    /// the computer loses its power.
+    pub fn add_safely(&self, kind: &str, extension: &str, header: &str, at_ms: u64, line: &str) -> io::Result<()> {
+        self.append(kind, extension, header, at_ms, line)?.sync_data()
+    }
+
+    fn append(&self, kind: &str, extension: &str, header: &str, at_ms: u64, line: &str) -> io::Result<File> {
         let day = Local::at((at_ms / 1000) as u32).day();
         let mut file =
             OpenOptions::new().create(true).append(true).open(self.0.join(format!("{kind}-{day}.{extension}")))?;
         let new = file.metadata()?.len() == 0;
         // In one go: a reader never sees half a line.
-        file.write_all(format!("{}{line}\n", if new { header } else { "" }).as_bytes())
+        file.write_all(format!("{}{line}\n", if new { header } else { "" }).as_bytes())?;
+        Ok(file)
     }
 }
 

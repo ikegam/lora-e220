@@ -51,6 +51,7 @@
 | `e220 listen PORT...` | 家側の聞き役。受けたものを記録するだけ | ON・ON |
 | `e220 watch [ほかのPC...]` | 受信状況を1画面に表示。記録を読むだけで、ドングルには触らない。ほかのPCの `listen` の記録はsshで読む (`~/work/lora-e220` があること) | - |
 | `e220 coap get\|post 相手/場所 [文字]` | `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md)) | ON・ON |
+| `e220 beacon send PORT --value 0〜15`、`e220 beacon listen PORT...` | 4ビットだけを遠くへ、一方通行で送り続ける、待ち受ける ([exp/15](exp/15-one-way-beacon.md)) | ON・ON |
 | `e220 net` | `lora0` を動かす。ふだんはサービスにしておく ([exp/13](exp/13-ip-over-lora.md)) | ON・ON |
 | `e220 info all` | つないだ全部の番号と設定を表示 | **OFF・OFF** |
 | `e220 config all --standard` | つないだ全部に今の標準設定を書く。番号は変えない | **OFF・OFF** |

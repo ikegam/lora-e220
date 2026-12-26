@@ -29,6 +29,9 @@ e220 send /dev/ttyUSB0 --from 4 --to 1 --text こんにちは
 e220 send /dev/ttyUSB0 --to 65535 --hex "01 02 03"
 e220 status /dev/ttyUSB0
 
+# 記録を1画面で見る (ドングルは使わない)
+e220 watch session.local --logs ../logs
+
 # lora0 の上で
 e220 coap get tab5-lora.local/status
 e220 coap post tab5-lora.local/msg "こんにちは"

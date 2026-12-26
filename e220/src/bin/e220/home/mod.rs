@@ -464,7 +464,7 @@ impl Home {
     fn coap(&mut self, data: &[u8], address: [u8; 4], port: u16, now: u64) {
         let station = address[3];
         let waiting = self.mail.as_ref().map_or(0, Mailbox::len);
-        let status = format!("rssi={} waiting={waiting} uptime={}", self.last_rssi.map_or("?".into(), |r| r.to_string()), now / 1000);
+        let status = format!("rssi={} waiting={waiting} uptime={}", self.last_rssi.map_or("none".into(), |r| r.to_string()), now / 1000);
         let (reply, post) = match self.server.receive(now, (address, port), data, &status) {
             Handled::Other => return self.answered(station, data, now),
             Handled::Request { reply, post } => (reply, post),

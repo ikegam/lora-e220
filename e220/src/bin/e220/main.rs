@@ -6,6 +6,7 @@ mod home;
 mod listen;
 mod logs;
 mod net;
+mod watch;
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error as StdError;
@@ -68,7 +69,11 @@ PORT may be the --raw PATH of a running 'net'.
                                           such, to use the radio as well
   status PORT                             noise and status; a packet arriving
                                           at that moment is lost
-Logs go to DIR, or to ./logs if there is one.
+
+Without a dongle:
+  watch [HOST...] [--logs DIR]            show what is being logged, also by
+                                          'listen' on other computers (ssh)
+Logs are in DIR, or in ./logs if there is one.
 
 Over lora0, which 'net' has to carry:
   coap get HOST/status
@@ -473,6 +478,7 @@ fn run() -> Result<()> {
         "config" => config::run(&mut args),
         "home" => home::run(&mut args),
         "listen" => listen::run(&mut args),
+        "watch" => watch::run(&mut args),
         "net" => net::run(&args.port()?, &mut args),
         "send" => send(&args.port()?, &mut args),
         "ping" => ping(&args.port()?, &mut args),

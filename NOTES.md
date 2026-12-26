@@ -49,6 +49,7 @@
 |---|---|---|
 | `e220 home PORT --address 番号` | 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る | ON・ON |
 | `e220 listen PORT...` | 家側の聞き役。受けたものを記録するだけ | ON・ON |
+| `e220 watch [ほかのPC...]` | 受信状況を1画面に表示。記録を読むだけで、ドングルには触らない。ほかのPCの `listen` の記録はsshで読む (`~/work/lora-e220` があること) | - |
 | `e220 coap get\|post 相手/場所 [文字]` | `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md)) | ON・ON |
 | `e220 net` | `lora0` を動かす。ふだんはサービスにしておく ([exp/13](exp/13-ip-over-lora.md)) | ON・ON |
 | `e220 info all` | つないだ全部の番号と設定を表示 | **OFF・OFF** |
@@ -58,9 +59,8 @@
 
 記録は `--logs` のフォルダに書く。省くと、今いるフォルダの `logs/` (あるときだけ) に書くので、このフォルダで実行する。
 
-### 直下のRuby
-このフォルダで `ruby watch.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
-- `watch.rb [ほかのPC...]` 受信状況を1画面に表示 (記録を読むだけ)
+### map.rb
+このフォルダで `ruby map.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
 - `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
 
 ### measure/

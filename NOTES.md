@@ -1,0 +1,58 @@
+# E220-900T22S(JP) USBドングル 実験メモ
+
+冬休みプロジェクト。目的: LoRaの特性を実測で知る。
+
+## 機材
+- USBドングル4台 (USB-UART: CH340)。技適つき、アンテナつき
+- ファームウェア ver2.0 (レジスタ0x08 = 0x20、4台とも)
+- 本体のラベル番号 = アドレス
+
+## DIPスイッチ (ON=0, OFF=1)
+| M1 | M0 | スイッチ | モード | できること |
+|---|---|---|---|---|
+| 0 | 0 | ON・ON | 0: 通常 | 送受信 |
+| 0 | 1 | M1=ON, M0=OFF | 1: WOR送信 | 寝ている相手を起こして送る。受信は通常どおり |
+| 1 | 0 | M1=OFF, M0=ON | 2: WOR受信 | 間欠受信。送信不可 |
+| 1 | 1 | OFF・OFF | 3: 設定/スリープ | レジスタ読み書き (常に9600bps 8N1) |
+
+- 実機で確認済み: OFF・OFFで設定モードになる。ON・ONでは設定コマンドに応答しない
+- 基板の印字: スイッチ1 = M0、スイッチ2 = M1
+- 未確認: モード1と2の動作
+- 電源を入れたまま切り替えてよい。元の位置はON・ON
+- レジスタの書き込みは設定モードでのみ可能
+
+## 設定
+レジスタ 0x00-0x05
+- 元の設定 (4台共通): `00 00 70 01 0f 43` (backup/ に保存)
+- 実験用: `00 <番号> f0 21 00 c3`
+  - UART 115200 / SF9 BW125 / 200バイト / 環境ノイズRSSI有効 / 13dBm / CH0 (920.6MHz) / RSSI付加 / 固定送信 / WOR 2000ms
+- 暗号キー (0x06-07) は読み出せない。未変更
+
+| 番号 | 実験用設定 |
+|---|---|
+| 1 | 書き込み済み |
+| 2 | まだ |
+| 3 | 書き込み済み |
+| 4 | 書き込み済み |
+
+## 注意
+- BW125でCH15以上 (923.5MHz以上) は1パケット32バイトまで、送信時間の10倍の休止。WOR不可
+- CH0-14は200バイトまで、休止50ms
+- 固定送信: 先頭3バイト = 宛先アドレス上位, 下位, チャンネル
+
+## スクリプト
+実行: `uv run --no-project --with pyserial python <名前>`
+- `who.py` つながっているドングルの番号と設定を表示 (設定モード)
+- `configure.py PORT 番号 [REG0] [CH]` 実験用設定を書き込む (設定モード)
+- `link_test.py PORT_A 番号A PORT_B 番号B [回数] [バイト数]` 双方向の通信テスト (通常モード)
+- `interference.py jam|offset 送信PORT 受信PORT 受信番号 [じゃま役PORT]` 混信とチャンネルずらし (通常モード)
+- `probe_lines.py` DTR/RTSの配線確認 (設定モード)
+- `scan_all.py`, `wait_config.py` 最初のバックアップに使ったもの
+
+## 資料
+- ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf
+- 正誤表: https://dragon-torch.tech/wp-content/uploads/2026/04/E220-900T22SJPR2_E220-900T22LJP_Datasheet-Firmware-ver.2.0-Rev.1.0.2-Errata.pdf
+
+## 基板
+- 製品: FLINT USB-E220-900T22S R3。USBチップはCH340C。https://flint.works/p/flint-lora-usb/
+- はんだジャンパ (どちらもオープンのまま使う): J3 RTS(LoRa) = PCからLoRaの電源をON/OFF、J2 CTS(AUX) = PCからBusy状態を読む。M0/M1の制御用ではない

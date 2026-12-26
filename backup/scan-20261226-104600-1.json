@@ -1,0 +1,1 @@
+{"order": 1, "usb": ["7-1", "5"], "port": "/dev/ttyUSB0", "registers": "00 00 70 01 0f 43 00 00", "version_reply": "c1 08 01 20"}

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoRa距離試験</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+:root { color-scheme: light dark; --page: #f9f9f9; --surface: #fff; --ink: #191919; --ink2: #666; --grid: #e7e7e7;
+  --axis: #c2c2c2; --s1: #257de0; --s2: #f47230; }
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030;
+    --axis: #474747; --s1: #338ced; --s2: #e76624; }
+}
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 16px; max-width: 1000px; background: var(--page); color: var(--ink);
+  font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+h1 { font-size: 22px; margin: 0; } h2 { font-size: 17px; margin: 0; }
+p { margin: 4px 0; color: var(--ink2); }
+section { background: var(--surface); border-radius: 8px; padding: 16px; margin: 16px 0; }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px 40px; }
+.tiles b { display: block; font-size: 28px; font-weight: 600; line-height: 1.3; }
+.tiles span, .legend, .note { color: var(--ink2); font-size: 13px; }
+#map { height: min(60vh, 520px); margin: 8px 0; border-radius: 4px; background: #eee; z-index: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: center; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { width: 12px; height: 12px; border-radius: 50%; }
+.pin { font: 700 13px/16px system-ui, sans-serif; text-align: center; text-shadow: 0 0 1px #fff, 0 0 1px #fff; }
+.pin.lost { color: #dc3c3d; } .pin.oneway { color: #191919; } .pin.home { font-size: 22px; color: #191919; }
+.legend .pin { text-shadow: none; } .legend .oneway { color: inherit; }
+#chart { position: relative; } #chart svg { display: block; width: 100%; }
+#chart text { fill: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); padding: 6px 10px;
+  border-radius: 6px; box-shadow: 0 1px 6px #0006; font-size: 13px; white-space: pre; }
+table { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 3px 16px 3px 0; border-bottom: 1px solid var(--grid); font-weight: 400; white-space: nowrap; }
+th { color: var(--ink2); font-size: 13px; }
+.scroll { overflow: auto; max-height: 420px; }
+summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>LoRa距離試験</h1>
+<p id="note"></p>
+<section class="tiles" id="tiles"></section>
+<section>
+  <h2>どこで届いたか</h2>
+  <div id="map"></div>
+  <div class="legend" id="legend"></div>
+</section>
+<section>
+  <h2>距離と受信強度</h2>
+  <div class="legend">
+    <span><i style="background:var(--s1)"></i>家→Tab5 (Tab5で受信)</span>
+    <span><i style="background:var(--s2)"></i>Tab5→家 (家で受信)</span>
+    <span><b class="pin lost">✕</b>不達</span><span><b class="pin oneway">△</b>行きだけ届いた</span>
+  </div>
+  <div id="chart"></div>
+</section>
+<section>
+  <h2>距離ごとの到達率</h2>
+  <div class="scroll" id="bands"></div>
+</section>
+<section><details><summary>すべての点</summary><div class="scroll" id="rows"></div></details></section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script>
+const D = "__DATA__";
+const S = D.summary, STATUS = { ok: '往復成功', oneway: '行きだけ届いた', lost: '不達' };
+// 強いほど濃い
+const BINS = [[-80, '#0e3d7e', '−80以上'], [-95, '#1b64be', '−95〜−81'], [-110, '#257de0', '−110〜−96'],
+  [-120, '#519ced', '−120〜−111'], [-Infinity, '#84b9f3', '−121以下']];
+const color = rssi => rssi == null ? '#999999' : BINS.find(b => rssi >= b[0])[1];
+const metres = m => m >= 10000 ? (m / 1000).toFixed(1) + ' km' : Math.round(m).toLocaleString() + ' m';
+const dbm = v => v == null ? '—' : String(v).replace('-', '−');
+const percent = (a, b) => Math.round(a / b * 100) + '%';
+const el = (tag, text, cls) => {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+};
+const from = D.public ? '基準点から' : '家から';
+
+document.getElementById('note').textContent = D.public
+  ? `共有用: 家の周辺の点と時刻は除いてあります。距離は、家からずらした基準点から測った値です (誤差は最大${D.radius}m)。`
+  : '家の位置と時刻を含みます。共有には --public で作った版を使ってください。';
+
+const tile = (value, label) => {
+  const d = el('div'); d.append(el('b', value), el('span', label));
+  document.getElementById('tiles').append(d);
+};
+tile(S.furthest == null ? 'なし' : metres(S.furthest), `最も遠い往復成功 (${from})`);
+tile(percent(S.ok, S.total), `往復の到達率 (${S.ok} / ${S.total}回)`);
+
+function table(id, head, rows) {
+  const t = el('table'), h = el('tr');
+  head.forEach(x => h.append(el('th', x)));
+  t.append(h);
+  rows.forEach(r => { const tr = el('tr'); r.forEach(x => tr.append(el('td', x))); t.append(tr); });
+  document.getElementById(id).append(t);
+}
+table('bands', [`距離 (${from})`, '到達率', '成功', '送信'],
+  S.bands.map(b => [`${b.from.toLocaleString()}〜${metres(b.to)}`, percent(b.ok, b.total), b.ok, b.total]));
+const time = ms => new Date(ms).toLocaleTimeString('ja-JP');
+table('rows', [...(D.public ? [] : ['時刻', '番号']), '距離', '結果', 'Tab5で受信 dBm', '家で受信 dBm'],
+  D.points.map(p => [...(D.public ? [] : [time(p.ms), p.seq]), metres(p.dist), STATUS[p.status], dbm(p.tab5), dbm(p.home)]));
+
+const detail = p => [`${STATUS[p.status]}  ${from} ${metres(p.dist)}`,
+  `Tab5で受信 ${dbm(p.tab5)} dBm`, `家で受信 ${dbm(p.home)} dBm`,
+  ...(D.public ? [] : [`${time(p.ms)}  #${p.seq}`])].join('\n');
+
+function drawMap() {
+  const legend = document.getElementById('legend');
+  legend.append(el('span', 'Tab5での受信強度 (dBm)'));
+  BINS.forEach(([, c, label]) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, label); legend.append(s); });
+  [['✕', 'lost'], ['△', 'oneway']].forEach(([m, k]) => { const s = el('span'); s.append(el('b', m, 'pin ' + k), STATUS[k]); legend.append(s); });
+  if (!window.L) { document.getElementById('map').textContent = '地図を読み込めません (インターネット接続が必要です)'; return; }
+  const map = L.map('map');
+  L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', { maxZoom: 18, minZoom: 5,
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>' }).addTo(map);
+  const pin = (at, mark, cls) => L.marker(at, { icon: L.divIcon({ className: 'pin ' + cls, html: mark, iconSize: [16, 16] }) }).addTo(map);
+  if (D.track) L.polyline(D.track, { color: '#666', weight: 2, opacity: .5 }).addTo(map);
+  if (D.home) pin(D.home, '⌂', 'home').bindTooltip('家');
+  D.points.forEach(p => {
+    const at = [p.lat, p.lon], tip = el('div', detail(p));
+    tip.style.whiteSpace = 'pre';
+    const m = p.status === 'ok'
+      ? L.circleMarker(at, { radius: 6, color: '#fff', weight: 1, fillColor: color(p.tab5), fillOpacity: 1 }).addTo(map)
+      : pin(at, p.status === 'lost' ? '✕' : '△', p.status);
+    m.bindTooltip(tip);
+  });
+  map.fitBounds(L.latLngBounds(D.points.map(p => [p.lat, p.lon]).concat(D.home ? [D.home] : [])).pad(.08), { maxZoom: 17 });
+}
+
+function svg(tag, attrs, text) {
+  const e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function niceStep(span, count) {
+  const p = 10 ** Math.floor(Math.log10(span / count));
+  return [1, 2, 5, 10].map(m => m * p).find(s => span / s <= count);
+}
+function drawChart() {
+  const box = document.getElementById('chart'), W = box.clientWidth, H = 356;
+  const left = 58, right = W - 14, top = 26, bottom = H - 92, lanes = { oneway: H - 72, lost: H - 54 };
+  const values = D.points.flatMap(p => [p.tab5, p.home]).filter(v => v != null);
+  const lo = Math.floor((Math.min(-100, ...values) - 1) / 10) * 10, hi = Math.ceil((Math.max(-90, ...values) + 1) / 10) * 10;
+  const step = niceStep(Math.max(...D.points.map(p => p.dist), 10), W < 500 ? 4 : 8);
+  const xmax = Math.ceil(Math.max(...D.points.map(p => p.dist), 10) / step) * step;
+  const x = d => left + d / xmax * (right - left), y = v => bottom - (v - lo) / (hi - lo) * (bottom - top);
+  const g = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', tabindex: 0,
+    'aria-label': '距離と受信強度の散布図。左右キーで点を選べます。値は下の表にもあります' });
+  g.append(svg('text', { x: 0, y: 12 }, '受信強度 (dBm)'));
+  for (let v = lo; v <= hi; v += (hi - lo > 60 ? 20 : 10)) {
+    g.append(svg('line', { x1: left, x2: right, y1: y(v), y2: y(v), stroke: v === lo ? 'var(--axis)' : 'var(--grid)' }),
+      svg('text', { x: left - 8, y: y(v) + 4, 'text-anchor': 'end' }, dbm(v)));
+  }
+  for (let d = 0; d <= xmax + 1e-6; d += step)
+    g.append(svg('text', { x: x(d), y: H - 24, 'text-anchor': d + step > xmax + 1e-6 ? 'end' : 'middle' }, metres(d)));
+  g.append(svg('text', { x: (left + right) / 2, y: H - 4, 'text-anchor': 'middle' }, from + 'の距離'),
+    svg('text', { x: left - 8, y: lanes.oneway + 4, 'text-anchor': 'end' }, '行きだけ'),
+    svg('text', { x: left - 8, y: lanes.lost + 4, 'text-anchor': 'end' }, '不達'));
+  const spots = [];
+  D.points.forEach(p => {
+    [['tab5', 'var(--s1)'], ['home', 'var(--s2)']].forEach(([k, c]) => {
+      if (p[k] == null) return;
+      spots.push({ p, x: x(p.dist), y: y(p[k]) });
+      g.append(svg('circle', { cx: x(p.dist), cy: y(p[k]), r: 4.5, fill: c, stroke: 'var(--surface)', 'stroke-width': 1.5 }));
+    });
+    if (p.status === 'ok') return;
+    const lane = lanes[p.status];
+    spots.push({ p, x: x(p.dist), y: lane });
+    const m = svg('text', { x: x(p.dist), y: lane + 4, 'text-anchor': 'middle' }, p.status === 'lost' ? '✕' : '△');
+    m.style.cssText = `font-weight:700;font-size:11px;fill:${p.status === 'lost' ? '#dc3c3d' : 'var(--ink)'}`;
+    g.append(m);
+  });
+  spots.sort((a, b) => a.x - b.x || a.y - b.y);
+  const ring = svg('circle', { r: 8, fill: 'none', stroke: 'var(--ink)', 'stroke-width': 1.5, visibility: 'hidden' });
+  g.append(ring);
+  const tip = el('div'); tip.id = 'tip'; tip.hidden = true;
+  let now = -1;
+  const show = i => {
+    now = i; const s = spots[i];
+    ring.setAttribute('cx', s.x); ring.setAttribute('cy', s.y); ring.setAttribute('visibility', 'visible');
+    tip.textContent = detail(s.p); tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(s.x + 12, W - tip.offsetWidth)) + 'px';
+    tip.style.top = (s.y > H / 2 ? s.y - tip.offsetHeight - 12 : s.y + 12) + 'px';
+  };
+  const hide = () => { tip.hidden = true; ring.setAttribute('visibility', 'hidden'); };
+  g.addEventListener('pointermove', e => {
+    const r = g.getBoundingClientRect(), dist = s => Math.hypot(s.x - e.clientX + r.left, s.y - e.clientY + r.top);
+    let best = 0;
+    spots.forEach((s, i) => { if (dist(s) < dist(spots[best])) best = i; });
+    dist(spots[best]) < 40 ? show(best) : hide();
+  });
+  g.addEventListener('pointerleave', hide);
+  g.addEventListener('blur', hide);
+  g.addEventListener('keydown', e => {
+    const move = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (move) { e.preventDefault(); show(Math.max(0, Math.min(spots.length - 1, now + move))); }
+  });
+  box.replaceChildren(g, tip);
+}
+drawChart();
+addEventListener('resize', drawChart);
+drawMap();
+</script>
+</body>
+</html>

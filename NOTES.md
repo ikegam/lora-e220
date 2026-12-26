@@ -51,6 +51,7 @@
 - `overlap.rb 送信PORT 受信PORT 受信番号 じゃま役PORT` 電波が本当に重なるタイミングを探す (通常モード)
 - `ident.rb` どのポートが何台目かを通信で調べる (通常モード)
 - `many_to_one.rb`、`relay.rb` 多対1と中継 (通常モード)
+- `airtime.rb`、`broadcast_burst.rb` 送信時間の内訳、一斉送信と連続送信 (通常モード)
 - `home.rb PORT 番号` 距離試験の家側。pingに自動で返事をする
 - `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
 - `ruby test/run.rb` テスト

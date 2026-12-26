@@ -13,6 +13,9 @@
 //!
 //! The radio has no encryption and no sender check, so [`Filter`] lets in only
 //! ping and the ports it is given.
+//!
+//! For a station without an IP stack there are [`echo_reply`], [`datagram`] and
+//! [`udp_packet`].
 
 use alloc::vec::Vec;
 
@@ -111,6 +114,7 @@ pub struct Filter {
 }
 
 struct Ip<'a> {
+    header: &'a [u8],
     source: [u8; 4],
     destination: [u8; 4],
     protocol: u8,
@@ -128,6 +132,7 @@ impl<'a> Ip<'a> {
             return None;
         }
         Some(Self {
+            header: p.get(..size)?,
             source: [header[12], header[13], header[14], header[15]],
             destination: [header[16], header[17], header[18], header[19]],
             protocol: header[9],
@@ -202,6 +207,87 @@ impl Repeats {
     }
 }
 
+/// The Internet checksum over all parts, of which only the last may have an
+/// odd length. 0 over data that includes a correct one.
+fn checksum(parts: &[&[u8]]) -> u16 {
+    let words = parts.iter().flat_map(|p| p.chunks(2));
+    let sum: u32 = words.map(|w| (w[0] as u32) << 8 | w.get(1).copied().unwrap_or(0) as u32).sum();
+    let sum = (sum & 0xFFFF) + (sum >> 16);
+    !((sum & 0xFFFF) + (sum >> 16)) as u16
+}
+
+fn build(protocol: u8, source: [u8; 4], destination: [u8; 4], data: &[u8]) -> Option<Vec<u8>> {
+    let total = u16::try_from(20 + data.len()).ok().filter(|&n| n as usize <= MAX_PACKET)?;
+    let [hi, lo] = total.to_be_bytes();
+    // Not to be fragmented, 64 hops.
+    let mut p = alloc::vec![0x45, 0, hi, lo, 0, 0, 0x40, 0, 64, protocol, 0, 0];
+    p.extend(source);
+    p.extend(destination);
+    let sum = checksum(&[&p]);
+    p[10..12].copy_from_slice(&sum.to_be_bytes());
+    p.extend_from_slice(data);
+    Some(p)
+}
+
+/// The answer to a ping, if `packet` is one.
+pub fn echo_reply(packet: &[u8]) -> Option<Vec<u8>> {
+    let p = Ip::parse(packet)?;
+    let whole = checksum(&[p.header]) == 0 && checksum(&[p.data]) == 0;
+    if !whole || p.protocol != ICMP || p.data.len() < 8 || p.data[..2] != [8, 0] {
+        return None;
+    }
+    let mut data = p.data.to_vec();
+    data[0] = 0;
+    data[2..4].fill(0);
+    let sum = checksum(&[&data]);
+    data[2..4].copy_from_slice(&sum.to_be_bytes());
+    build(ICMP, p.destination, p.source, &data)
+}
+
+/// Contents of a UDP packet.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Datagram<'a> {
+    pub source: ([u8; 4], u16),
+    pub destination: ([u8; 4], u16),
+    pub data: &'a [u8],
+}
+
+fn pseudo_header(source: [u8; 4], destination: [u8; 4], len: u16) -> [u8; 12] {
+    let ([a, b, c, d], [e, f, g, h], [hi, lo]) = (source, destination, len.to_be_bytes());
+    [a, b, c, d, e, f, g, h, 0, UDP, hi, lo]
+}
+
+/// What `packet` carries, if it is UDP and undamaged.
+pub fn datagram(packet: &[u8]) -> Option<Datagram<'_>> {
+    let p = Ip::parse(packet)?;
+    let (from, to) = p.ports().filter(|_| p.protocol == UDP)?;
+    let &[_, _, _, _, l0, l1, c0, c1, ref data @ ..] = p.data else { return None };
+    let len = u16::from_be_bytes([l0, l1]);
+    // A checksum of 0 means that there is none.
+    let good = [c0, c1] == [0, 0] || checksum(&[&pseudo_header(p.source, p.destination, len), p.data]) == 0;
+    (checksum(&[p.header]) == 0 && len as usize == p.data.len() && good).then_some(Datagram {
+        source: (p.source, from),
+        destination: (p.destination, to),
+        data,
+    })
+}
+
+/// None if `data` is too long.
+pub fn udp_packet(source: ([u8; 4], u16), destination: ([u8; 4], u16), data: &[u8]) -> Option<Vec<u8>> {
+    let len = u16::try_from(8 + data.len()).ok()?;
+    let mut d = Vec::with_capacity(len as usize);
+    for n in [source.1, destination.1, len, 0] {
+        d.extend(n.to_be_bytes());
+    }
+    d.extend_from_slice(data);
+    let sum = match checksum(&[&pseudo_header(source.0, destination.0, len), &d]) {
+        0 => 0xFFFF,
+        n => n,
+    };
+    d[6..8].copy_from_slice(&sum.to_be_bytes());
+    build(UDP, source.0, destination.0, &d)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +351,57 @@ mod tests {
             assert_eq!(a.feed(&bad), Piece::Other);
         }
         assert!((0..8).all(|n| a.feed(&p[0][..n]) == Piece::Other));
+    }
+
+    const A: [u8; 4] = [10, 220, 0, 1];
+    const B: [u8; 4] = [10, 220, 0, 3];
+
+    #[test]
+    fn checksums_as_in_a_known_packet() {
+        // Header from the literature (RFC 1071 method): 0xB861.
+        let mut h = [0x45, 0, 0, 0x73, 0, 0, 0x40, 0, 0x40, 0x11, 0, 0, 0xC0, 0xA8, 0, 1, 0xC0, 0xA8, 0, 0xC7];
+        assert_eq!(checksum(&[&h]), 0xB861);
+        h[10..12].copy_from_slice(&[0xB8, 0x61]);
+        assert_eq!(checksum(&[&h]), 0);
+        assert_eq!(checksum(&[&[0xFF, 0xFF], &[1]]), !0x100);
+    }
+
+    #[test]
+    fn pings_are_answered() {
+        let mut data = vec![8, 0, 0, 0, 0x12, 0x34, 0, 7, b'a', b'b', b'c'];
+        let sum = checksum(&[&data]);
+        data[2..4].copy_from_slice(&sum.to_be_bytes());
+        let ping = build(ICMP, A, B, &data).unwrap();
+        let answer = echo_reply(&ping).unwrap();
+        assert_eq!((&answer[12..16], &answer[16..20]), (&B[..], &A[..]));
+        assert_eq!((answer[20], &answer[24..]), (0, &data[4..]));
+        assert_eq!((checksum(&[&answer[..20]]), checksum(&[&answer[20..]])), (0, 0));
+        // Not to an answer, nor to anything damaged or cut.
+        assert_eq!(echo_reply(&answer), None);
+        for i in 0..ping.len() {
+            let mut bad = ping.clone();
+            bad[i] ^= 4;
+            assert_eq!(echo_reply(&bad), None, "byte {i}");
+            assert_eq!(echo_reply(&ping[..i]), None);
+        }
+    }
+
+    #[test]
+    fn udp_there_and_back() {
+        for text in ["", "a", "こんにちは"] {
+            let p = udp_packet((A, 40000), (B, 5000), text.as_bytes()).unwrap();
+            let want = Datagram { source: (A, 40000), destination: (B, 5000), data: text.as_bytes() };
+            assert_eq!(datagram(&p), Some(want));
+            for i in 0..p.len() {
+                let mut bad = p.clone();
+                bad[i] ^= 4;
+                assert_eq!(datagram(&bad), None, "byte {i}");
+                assert_eq!(datagram(&p[..i]), None);
+            }
+        }
+        assert_eq!(udp_packet((A, 1), (B, 2), &[0; MAX_PACKET - 27]), None);
+        assert!(udp_packet((A, 1), (B, 2), &[0; MAX_PACKET - 28]).is_some());
+        assert_eq!(datagram(&build(TCP, A, B, &[0; 20]).unwrap()), None);
     }
 
     #[test]

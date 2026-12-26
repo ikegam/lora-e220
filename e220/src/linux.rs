@@ -1,10 +1,10 @@
-//! Serial port and TUN network interface on Linux.
+//! Serial port, TUN network interface and pseudo terminal on Linux.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::vec::Vec;
 
@@ -128,6 +128,70 @@ impl Tun {
 }
 
 impl AsRawFd for Tun {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
+/// A pseudo terminal that looks like a serial port to another program. It is
+/// found under a symbolic link, as its own name changes.
+pub struct Pty {
+    file: File,
+    /// Kept open, so that reading doesn't fail while no program uses it.
+    _other_end: File,
+    link: PathBuf,
+}
+
+impl Pty {
+    pub fn open(link: impl Into<PathBuf>) -> io::Result<Self> {
+        let link = link.into();
+        let (mut ours, mut theirs) = (0, 0);
+        let null = std::ptr::null_mut;
+        // SAFETY: openpty fills in both descriptors, which nobody else owns;
+        // termios is plain data. The name buffer is long enough (PATH_MAX).
+        let (file, other_end, name) = unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            libc::cfmakeraw(&mut t);
+            t.c_cflag |= libc::CREAD | libc::CS8;
+            check(libc::openpty(&mut ours, &mut theirs, null(), &t, std::ptr::null()))?;
+            let (file, other_end) = (File::from_raw_fd(ours), File::from_raw_fd(theirs));
+            check(libc::fcntl(ours, libc::F_SETFL, libc::O_NONBLOCK))?;
+            let mut name = [0 as libc::c_char; libc::PATH_MAX as usize];
+            match libc::ptsname_r(ours, name.as_mut_ptr(), name.len()) {
+                0 => {}
+                e => return Err(io::Error::from_raw_os_error(e)),
+            }
+            (file, other_end, std::ffi::CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned())
+        };
+        // One left behind by an earlier run. Never any other kind of file.
+        if link.symlink_metadata().is_ok_and(|m| m.is_symlink()) {
+            std::fs::remove_file(&link)?;
+        }
+        std::os::unix::fs::symlink(name, &link)?;
+        Ok(Self { file, _other_end: other_end, link })
+    }
+
+    /// What the program has written, if anything.
+    pub fn read(&mut self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+        match self.file.read(buf) {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(None),
+            other => other.map(Some),
+        }
+    }
+
+    /// Dropped if there is no room, as when no program reads.
+    pub fn write(&mut self, bytes: &[u8]) {
+        let _ = self.file.write(bytes);
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.link);
+    }
+}
+
+impl AsRawFd for Pty {
     fn as_raw_fd(&self) -> RawFd {
         self.file.as_raw_fd()
     }

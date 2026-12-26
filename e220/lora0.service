@@ -5,7 +5,7 @@ StartLimitIntervalSec=0
 [Service]
 # PORT=/dev/serial/by-path/... and ADDRESS=1..254
 EnvironmentFile=%h/.config/lora0.conf
-ExecStart=%h/.local/bin/e220 net ${PORT} --address ${ADDRESS}
+ExecStart=%h/.local/bin/e220 net ${PORT} --address ${ADDRESS} --raw %t/lora0-raw
 Restart=always
 RestartSec=5
 

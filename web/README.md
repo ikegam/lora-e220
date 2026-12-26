@@ -6,12 +6,15 @@
 - `lora.js`: WebUSB、Web Serialとの受け渡し
 - `index.html`: 画面
 
-## 作り直す
+## 公開
+`main` にpushすると、GitHub Actions ([設定](../.github/workflows/pages.yml)) がテストし、`e220.wasm` を作り、全部のMarkdownをページにして公開する。手で作るものはない。
+
+手元で試すとき:
 ```sh
 rustup target add wasm32-unknown-unknown
 cd web/rust
 cargo test
-RUSTFLAGS="--remap-path-prefix=$HOME=~" cargo build --release --target wasm32-unknown-unknown
+cargo build --release --target wasm32-unknown-unknown
 install -m644 target/wasm32-unknown-unknown/release/e220_web.wasm ../e220.wasm
 node --test ..
 ```

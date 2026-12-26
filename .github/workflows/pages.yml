@@ -1,0 +1,47 @@
+# Tests the browser driver, builds it, turns all Markdown into pages, and publishes them.
+name: pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CARGO_TARGET_DIR: /tmp/target
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown && rustup default stable
+      - run: cargo test --locked
+        working-directory: web/rust
+      - run: cargo build --locked --release --target wasm32-unknown-unknown
+        working-directory: web/rust
+      - run: |
+          install -m644 "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/e220_web.wasm" web/e220.wasm
+          node --test web/lora.test.mjs
+      - uses: actions/configure-pages@v6
+      - uses: actions/jekyll-build-pages@v1
+      - name: No table may be left as text
+        run: |
+          test -s _site/web/e220.wasm
+          grep -q '<table' _site/index.html
+          ! grep -rnE --include='*.html' '^(<p>)?\|.*\|' _site
+      - uses: actions/upload-pages-artifact@v5
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

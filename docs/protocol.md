@@ -1,6 +1,6 @@
 # 距離試験のパケット形式 (版1)
 
-Tab5 (持ち歩き側) と家のPCが、E220の通常モードでやり取りするパケットの仕様。Tab5側の実装は `mym5stack/common/src/lora/frame.rs`。変えるときは両方を直す。
+Tab5 (持ち歩き側) と家のPCが、E220の通常モードでやり取りするパケットの仕様。Tab5側の実装は `e220/src/protocol.rs`、速度測定は `mym5stack/common/src/lora/bench.rs`。変えるときは両方を直す。
 
 - **PING**: Tab5が5秒ごとに送る
 - **PONG**: 家がPINGを受けたらすぐ1回返す

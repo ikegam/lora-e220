@@ -28,7 +28,7 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 
 ## これからやること
 - [ ] 混信実験の続き (違うSFで、強さをそろえて比べる)
-- [x] M5Stack Tab5のアプリ (通信、記録、自動回転、キーボードで文字メッセージ、速度測定ボタン) (USB-Aにドングルを直接挿す。[計画](docs/tab5-driver-plan.md)、コードは `mym5stack/`)
+- [x] M5Stack Tab5のアプリ (通信、記録、自動回転、キーボードで文字メッセージ、速度測定ボタン) (USB-Aにドングルを直接挿す。[計画](docs/tab5-driver-plan.md)、コードは [`mym5stack` の `lora-range` ブランチ](https://github.com/ikegam/mym5stack/tree/lora-range))
 - [x] 家側の自動応答 `home.rb` と地図作り `map.rb` (位置はスマホのGPSアプリのGPXを時刻で合わせる)
 - [ ] 家からどこまで届くか ([1回目](exp/12-neighborhood-walk.md)は完了。次は家側を屋外の高い所に出す)
 - [ ] 屋外での中継、省電力受信 (WOR)

@@ -59,6 +59,18 @@ Dir.mktmpdir do |dir|
       same nil, receive[0.5]
       same %w[いち に], kept.call.select { |r| r[1] == 'out' }.map(&:last)
     end
+
+    test('home+CoAP: ドングルが抜けている間に打った文字も、終了しても残る') do
+      File.unlink("#{dir}/port")
+      [master, slave].each(&:close)
+      wait_for { File.read("#{dir}/out.txt").include?('ドングルを使えません') }
+      keys.puts 'さん'
+      sleep 0.3
+      Process.kill('INT', pid)
+      Process.wait(pid)
+      ok File.read("#{logs}/outbox.tsv").include?('さん'), '消えた'
+      pid = start.call
+    end
   ensure
     Process.kill('INT', pid)
     Process.wait(pid)

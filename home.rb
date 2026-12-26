@@ -45,8 +45,10 @@ class Home
       event('disconnect', "ドングルを使えません (#{e.class})。#{RETRY}秒ごとにつなぎ直します") unless @waiting
       @waiting = true
       sleep RETRY
+      keep_typed
     end
   rescue Interrupt
+    keep_typed
     event('stop', "終了: 受けたping #{@count}個")
   end
 
@@ -175,6 +177,11 @@ class Home
     rescue SystemCallError, IOError
       nil
     end
+  end
+
+  # ドングルが使えない間や、終わるときに、打った文字を失わない
+  def keep_typed
+    @mail&.say(@typed.pop, Time.now.to_i) until @mail.nil? || @typed.empty?
   end
 
   def typed

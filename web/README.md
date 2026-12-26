@@ -1,9 +1,9 @@
 # スマホのChromeでドングルを使う
 
-[ページを開く](https://ikegam.github.io/lora-e220/web/)。AndroidのChromeで、ドングルをUSBでつなぐ。今は受信だけ。
+[ページを開く](https://ikegam.github.io/lora-e220/web/)。ChromeでドングルをUSBにつないで使う。今は受信だけ。Androidでは直接USBを、PCではシリアルポート (Web Serial) を使う。PCで`lora0`などが使っているドングルは選ばないこと。
 
 - `rust/`: [`e220`](../e220/) ドライバをWebAssemblyにする部分。モデムとCH340の扱いは、すべてここ
-- `lora.js`: WebUSBとの受け渡し
+- `lora.js`: WebUSB、Web Serialとの受け渡し
 - `index.html`: 画面
 
 ## 作り直す

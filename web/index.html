@@ -21,7 +21,7 @@ li{border-top:1px solid #8886;padding:8px 0}
 <ul id="log"></ul>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, FILTER, load } from './lora.js';
+import { Dongle, choose, load } from './lora.js';
 const rust = load();
 const $ = id => document.getElementById(id);
 const lines = [];
@@ -40,8 +40,8 @@ function show(text) {
   while ($('log').children.length > 100) $('log').lastChild.remove();
 }
 
-async function run(device) {
-  port = new Dongle(device, await rust);
+async function run(link) {
+  port = new Dongle(link, await rust);
   await port.open();
   state('USBはつながりました。モデムを確認中…');
   navigator.wakeLock?.request('screen').catch(() => {}); // only keeps the screen on; may take its time
@@ -55,13 +55,15 @@ async function run(device) {
 }
 
 $('connect').onclick = async () => {
-  if (!navigator.usb) return state('このブラウザではUSBを使えません。AndroidのChromeで開いてください', true);
   $('connect').disabled = true;
   try {
-    await run(await navigator.usb.requestDevice({ filters: [FILTER] }));
+    const link = await choose();
+    if (link) await run(link);
+    else state('このブラウザではドングルを使えません。Chromeで開いてください', true);
   } catch (e) {
     state(e.name === 'NotFoundError' ? 'ドングルが選ばれませんでした' : `切れました: ${e.name}: ${e.message}`, true);
     try { await port?.close(); } catch { /* already gone */ }
+    port = null;
   }
   $('connect').disabled = false;
 };

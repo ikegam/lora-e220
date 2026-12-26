@@ -35,7 +35,7 @@ Normal mode (both ON). The options must say what the modem is set to:
                                           if the channel was busy
   send PORT --from N --to N --text TEXT   text message, repeated until confirmed
   ping PORT --from N --to N [--count 4]   range test ping to a home.rb
-  net PORT --address N [--net 10.220.0] [--name lora0] [--ports 5000,...] [--raw PATH] [--verbose on]
+  net PORT --address N [--net 10.220.0] [--name lora0] [--ports 5000,5683] [--raw PATH] [--verbose on]
                                           carry IP between lora0 and the radio;
                                           only ping and the given ports pass.
                                           PATH: serial port for home.rb and
@@ -360,7 +360,7 @@ fn net(port: &str, args: &mut Args) -> Result<()> {
     let [a, b, c]: [u8; 3] = args.value("net", three)?.unwrap_or([10, 220, 0]);
     let name = args.text("name").unwrap_or("lora0".into());
     let list = |v: &str| v.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<u16>>>();
-    let filter = Filter { net: [a, b, c], me, ports: args.value("ports", list)?.unwrap_or(vec![5000]) };
+    let filter = Filter { net: [a, b, c], me, ports: args.value("ports", list)?.unwrap_or(vec![5000, 5683]) };
     let raw = args.text("raw");
     let verbose = args.switch("verbose")?.unwrap_or(false);
     let mut config = Config::range_test(me as u16);

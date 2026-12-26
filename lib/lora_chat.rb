@@ -22,15 +22,18 @@ class LoraChat
     @ready = 0
   end
 
-  # 打った1行を、入る長さに分けて送信待ちに入れる
-  def say(line)
+  # 1行を、入る長さに分ける。制御文字は空白にする
+  def self.split(line)
     parts = []
     line.scrub('?').gsub(/[[:cntrl:]]/, ' ').strip.each_char do |c|
       parts << +'' if parts.empty? || parts.last.bytesize + c.bytesize > LoraText::MAX
       parts.last << c
     end
-    @waiting.concat(parts)
+    parts
   end
+
+  # 打った1行を送信待ちに入れる
+  def say(line) = @waiting.concat(LoraChat.split(line))
 
   # 自分あてのpingかメッセージを受けた。返信はこの直後に送られる
   def heard(from, now, ping: false)
@@ -56,6 +59,9 @@ class LoraChat
     @deadline = now + ACK_TIMEOUT
     @current
   end
+
+  # ackを待っているか
+  def waiting? = !@deadline.nil?
 
   # ackが送信中のメッセージのものなら、そのメッセージを返す
   def ack(packet)

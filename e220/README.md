@@ -31,6 +31,8 @@ e220 status /dev/ttyUSB0
 
 `net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--raw` を付けると、IP以外のパケットをほかのプログラムがシリアルポートのように使える。使い方は [exp/13](../exp/13-ip-over-lora.md)。
 
+`coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリが使う。[exp/14](../exp/14-coap.md)。
+
 ## ライブラリ
 ```rust
 use e220::{linux::SerialPort, protocol::{Decoder, Packet}, Config, Event, Modem, Target};

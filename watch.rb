@@ -5,6 +5,7 @@ require 'io/console'
 require 'open3'
 
 SPAN = 40 # 届いた割合を数えるpingの数
+OUTBOX = File.join(__dir__, 'logs/outbox.tsv')
 MARKS = '▁▂▃▄▅▆▇█'.chars
 C = { green: 32, yellow: 33, red: 31, cyan: 36, dim: 90, bold: 1 }.freeze
 Ping = Struct.new(:ms, :seq, :rssi)
@@ -115,12 +116,13 @@ def draw(receivers, messages, notes, errors)
     end
   end
   errors.each { |name, text| out << color("#{name}: #{text}", :yellow) }
-  out << '' << color('メッセージ (新しい順)', :dim)
+  waiting = File.foreach(OUTBOX).count rescue 0
+  out << '' << color('メッセージ (新しい順)', :dim) + (waiting.positive? ? color("   家で預かり中 #{waiting}通", :yellow) : '')
   out << color('まだありません', :dim) if messages.empty?
   messages.last(8).reverse_each do |ms, direction, peer, rssi, text|
     time = Time.at(ms / 1000).strftime('%H:%M:%S')
     out << case direction
-           when 'in' then "#{time}  #{color("#{peer}番 → 家", :cyan)}  #{color(text, :bold)}  #{color("#{rssi}dBm", :dim)}"
+           when 'in' then "#{time}  #{color("#{peer}番 → 家", :cyan)}  #{color(text, :bold)}  #{color(rssi.to_s.empty? ? '' : "#{rssi}dBm", :dim)}"
            when 'out' then "#{time}  #{color("家 → #{peer}番", :green)}  #{text}  #{color('届いた', :dim)}"
            else "#{time}  #{color("家 → #{peer}番", :red)}  #{text}  #{color('届かなかった', :red)}"
            end

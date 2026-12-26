@@ -53,6 +53,7 @@
 ### 直下
 - `home.rb PORT 番号` 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る
 - `listen.rb PORT...` 家側の聞き役。受けたものを記録するだけ
+- `coap.rb get|post 相手/場所 [文字]` `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md))
 - `watch.rb [ほかのPC...]` 受信状況を1画面に表示 (記録を読むだけ)
 - `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
 

@@ -19,3 +19,7 @@ libc = { version = "0.2", optional = true }
 [[bin]]
 name = "e220"
 required-features = ["linux"]
+
+[dependencies]
+# Reads and writes CoAP packets. Needs no std.
+coap-lite = { version = "0.13.3", default-features = false }

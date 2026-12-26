@@ -3,15 +3,6 @@ require 'pty'
 require_relative 'helper'
 require_relative '../lib/lora_packet'
 
-def wait_for(seconds = 6)
-  limit = E220.now + seconds
-  until (value = yield)
-    raise '時間切れ' if E220.now > limit
-    sleep 0.02
-  end
-  value
-end
-
 Dir.mktmpdir do |dir|
   port, logs, out = %w[port logs out.txt].map { |n| File.join(dir, n) }
   plug = lambda do
@@ -74,7 +65,7 @@ Dir.mktmpdir do |dir|
       end
       wait_for { count['text_again'] == 1 }
       same 1, count['text']
-      same 1, File.read(out).scan('公園.[2J').size
+      same 1, File.read(out).scan('公園 [2J').size
     end
 
     test('home: 打った行を、最後に受信した相手に送る。入力が閉じても続く') do

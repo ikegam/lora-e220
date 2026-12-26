@@ -22,6 +22,15 @@ def ok(value, message = '真ではない') = value || raise(message)
 def same(want, got) = want == got || raise("期待 #{want.inspect}\n  実際 #{got.inspect}")
 def near(want, got, within) = (want - got).abs <= within || raise("期待 #{want}±#{within}、実際 #{got}")
 
+def wait_for(seconds = 6)
+  limit = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+  until (value = yield)
+    raise '時間切れ' if Process.clock_gettime(Process::CLOCK_MONOTONIC) > limit
+    sleep 0.02
+  end
+  value
+end
+
 at_exit do
   next if $!
   puts "#{Check.passed}件成功、#{Check.failed}件失敗"

@@ -1,16 +1,19 @@
 # 距離試験の家側。pingを受けたら、受信強度と時刻を入れたpongを返す (通常モード、DIP ON・ON)。
 # 文字メッセージも受けて表示する。1行打ってEnterを押すと、最後に受信した相手に送る。
 # 使い方: ruby home.rb PORT HOME_ADDR [LOG_DIR] [--compat]
-# lora0 が動いているPCでは、PORTは $XDG_RUNTIME_DIR/lora0-raw (exp/13)
+# lora0 が動いているPCでは、PORTは $XDG_RUNTIME_DIR/lora0-raw (exp/13)。このとき文字メッセージはCoAPで送り、
+# 届かなければ logs/outbox.tsv に預かって、相手が聞こえたら送る (exp/14)。--net 10.220.0 でネットワークを変えられる。
 # ドングルはStrict Mode (setup/strict.rb PORT on 60) が前提。元の設定のドングルなら --compat を付ける。
 # Tab5の速度測定にも答える。測定中はメッセージを送らない。
 # 記録: logs/home-YYYYMMDD.csv (列は docs/log-format.md)。Ctrl-Cで終了。
 # 環境ノイズ (C0 C1 C2 C3) は問い合わせない。受信中のデータが失われるため。
 require 'fileutils'
+require 'socket'
 require_relative 'lib/lora_packet'
 require_relative 'lib/lora_chat'
 require_relative 'lib/strict_frame'
 require_relative 'lib/lora_bench'
+require_relative 'lib/mailbox'
 
 class Home
   CHANNEL = 0
@@ -20,16 +23,21 @@ class Home
   RETRY = 2      # つなぎ直しの間隔 (秒)
   HEADER = 'unix_ms,event,from,seq,rssi_home_dbm,home_count'
 
-  def initialize(port, address, log_dir, strict: true)
+  # net: lora0 のネットワーク (上位3バイト)。nil なら、文字メッセージもドングルから直接送る
+  def initialize(port, address, log_dir, strict: true, net: nil)
     @port, @address, @log_dir, @strict = port, address, log_dir, strict
     @count = 0
     @chat = LoraChat.new(address)
     @typed = Queue.new
     @bench = LoraBench.new(address)
+    @net = net
+    @server = CoapServer.new
+    @mail = Mailbox.new(log_dir) if net
   end
 
   def run
     event('start', "開始: #{@port} アドレス#{@address}")
+    puts "預かっているメッセージ: #{@mail.size}通" if @mail&.size&.positive?
     read_typed_lines
     loop do
       connect_and_serve
@@ -51,6 +59,7 @@ class Home
       decoder = @strict ? StrictDecoder.new : LoraDecoder.new
       @check = nil
       @bench.stop
+      open_coap
       loop do
         wait = [WAIT, @bench.wait(E220.now)].compact.min
         bytes = dongle.read(1, decoder.pending? ? QUIET : wait)
@@ -58,9 +67,74 @@ class Home
         found.each { |item, rssi| receive(dongle, item, rssi) }
         next if decoder.pending?
         next if bench(dongle)
-        chat(dongle)
+        typed
+        @socket ? mail : chat(dongle)
         check_busy(dongle)
       end
+    end
+  end
+
+  def open_coap
+    @socket&.close
+    @socket = nil
+    return unless @net
+    @socket = UDPSocket.new.tap { |s| s.bind("#{@net}.#{@address}", Coap::PORT) }
+    puts "CoAPを待っています: coap://#{@net}.#{@address}/msg"
+  rescue SystemCallError => e
+    @socket = nil
+    puts "CoAPは使えません (#{e.class})。文字は従来の形式で送ります"
+  end
+
+  # CoAPの送受信と、預かっているメッセージ
+  def mail
+    while (bytes, from = @socket.recvfrom_nonblock(1500, exception: false)) && bytes != :wait_readable
+      coap(bytes, from[3], from[1])
+    end
+    late = @mail.timeout(E220.now)
+    event('text_wait', "返事がないので預かります ###{late.id & 0xFFFF}: #{late.text}") if late
+    to, request, letter = @mail.next_request(E220.now)
+    return unless to
+    send_coap(request, "#{@net}.#{to}", Coap::PORT)
+    event('text_sent', "#{to}へ送信 (CoAP) ###{letter.id & 0xFFFF}: #{letter.text}", numbered(to, letter.id))
+  end
+
+  def send_coap(bytes, host, port)
+    @socket.send(bytes, 0, host, port)
+  rescue SystemCallError => e
+    puts "CoAPを送れません (#{e.class})"
+  end
+
+  def numbered(station, id) = LoraPacket.new(from: station, seq: (id & 0xFFFF if id))
+
+  def coap(bytes, host, port)
+    return unless host.start_with?("#{@net}.")
+    station = host[/\d+\z/].to_i
+    reply, post = @server.receive([host, port], bytes, E220.now)
+    send_coap(reply, host, port) if reply
+    @mail.heard(station, E220.now) if reply
+    return delivered(station, bytes) unless reply || post
+    return unless post
+    id, written, text = post
+    packet = numbered(station, id)
+    return event('text_again', "再送を受信 (CoAP) ###{packet.seq}", packet) unless @mail.new?(station, text, id:)
+    shown = Mailbox.dated(text, written, Time.now)
+    event('text', "★ #{station}から (CoAP): #{shown}", packet)
+    keep('in', station, nil, shown)
+  end
+
+  def delivered(station, bytes)
+    result, letter = @mail.answer(station, bytes, E220.now)
+    return unless result
+    @mail.heard(station, E220.now)
+    packet = numbered(station, letter.id)
+    case result
+    when :ok
+      event('text_ok', "届きました ###{packet.seq}: #{letter.text}", packet)
+      keep('out', station, nil, letter.text)
+    when :refused
+      event('text_lost', "断られました ###{packet.seq}: #{letter.text}", packet)
+      keep('lost', station, nil, letter.text)
+    else event('text_wait', "相手が受け付けないので預かります ###{packet.seq}: #{letter.text}", packet)
     end
   end
 
@@ -103,11 +177,20 @@ class Home
     end
   end
 
-  def chat(dongle)
+  def typed
     until @typed.empty?
-      @chat.say(@typed.pop)
+      line = @typed.pop
+      if @socket
+        puts 'いっぱいなので預かれません' unless @mail.say(line, Time.now.to_i)
+      else
+        @chat.say(line)
+      end
       puts 'まだだれからも受信していません。受信したら送ります' unless @chat.peer
     end
+  end
+
+  # lora0 がないときの送りかた。4回で届かなければあきらめる
+  def chat(dongle)
     lost = @chat.timeout(E220.now)
     if lost
       event('text_lost', "届きませんでした: #{lost.text}", lost)
@@ -160,6 +243,7 @@ class Home
   def ping(dongle, item, rssi)
     @count = (@count + 1) & 0xFFFF
     @chat.heard(item.from, E220.now, ping: true)
+    @mail&.heard(item.from, E220.now, ping: true)
     # 返信が先、記録は後。書けなかったpingも記録は残す
     begin
       answer(dongle, :pong, item, rssi, @count)
@@ -173,10 +257,11 @@ class Home
   # 重複していてもackは返す。前のackが届かなかったとわかるため
   def text(dongle, item, rssi)
     @chat.heard(item.from, E220.now)
+    @mail&.heard(item.from, E220.now)
     answer(dongle, :text_ack, item, rssi, 0)
   ensure
-    shown = item.text.gsub(/[[:cntrl:]]/, '.') # 端末の制御に使われないようにする
-    if @chat.new?(item)
+    shown = item.text.gsub(/[[:cntrl:]]/, ' ') # 端末の制御に使われないようにする
+    if @mail ? @mail.new?(item.from, shown, seq: item.seq) : @chat.new?(item)
       event('text', "★ #{item.from}から #{rssi || '?'}dBm: #{shown}", item, rssi)
       keep('in', item.from, rssi, shown)
     else
@@ -188,7 +273,8 @@ class Home
     packet = LoraPacket.new(kind:, from: @address, to: item.from, seq: item.seq,
                             unix: Time.now.to_i, home_rssi: rssi, home_count: count)
     dongle.send_to(item.from, CHANNEL, packet.encode)
-    @check = E220.now + CHECK if @strict
+    # CoAPのメッセージは返事のすぐ後に来て、長さも決まらない。問い合わせると、届きかけのものが消える
+    @check = E220.now + CHECK if @strict && !@socket && !@chat.waiting?
   end
 
   # メッセージの本文。watch.rb が表示する。1行に unix_ms、向き、相手、RSSI、本文をタブ区切りで書く
@@ -211,8 +297,10 @@ end
 if $PROGRAM_NAME == __FILE__
   $stdout.sync = true
   compat = ARGV.delete('--compat')
+  net = ARGV.slice!(ARGV.index('--net'), 2)[1] if ARGV.include?('--net')
   address = Integer(ARGV[1], 10, exception: false) if ARGV[1]
-  abort '使い方: ruby home.rb PORT HOME_ADDR(0-255) [LOG_DIR] [--compat]' unless address&.between?(0, 255)
+  abort '使い方: ruby home.rb PORT HOME_ADDR(0-255) [LOG_DIR] [--compat] [--net 10.220.0]' unless address&.between?(0, 255)
+  net ||= '10.220.0' if File.basename(ARGV[0]) == 'lora0-raw'
   trap('TERM') { Process.kill('INT', $$) }
-  Home.new(ARGV[0], address, ARGV[2] || File.join(__dir__, 'logs'), strict: !compat).run
+  Home.new(ARGV[0], address, ARGV[2] || File.join(__dir__, 'logs'), strict: !compat, net:).run
 end

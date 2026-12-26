@@ -18,3 +18,9 @@
 ## これからの候補
 - 壁や階をはさんだ到達率、屋外の距離
 - 中継、多対1の収集、省電力受信 (WOR)
+
+## ライセンス
+© 2026 Hiroyuki Ikegami
+
+- プログラム (`*.py`): [MIT](LICENSE)
+- 実験記録、データ、写真 (`*.md`、`exp/`、`backup/`、`photos/`): [CC BY 4.0](LICENSE-CC-BY-4.0)

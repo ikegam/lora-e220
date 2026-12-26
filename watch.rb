@@ -15,6 +15,7 @@ def pad(text, size) = text + ' ' * [size - width(text), 0].max
 def level(rssi) = rssi.nil? ? :dim : rssi > -90 ? :green : rssi > -115 ? :yellow : :red
 
 receivers = {}
+messages = []
 notes = []
 errors = {}
 lock = Mutex.new
@@ -28,13 +29,10 @@ add_ping = lambda do |name, ms, seq, rssi|
 end
 
 on_home = lambda do |name, line|
-  ms, event, from, seq, rssi, = line.split(',')
+  ms, event, _, seq, rssi, = line.split(',')
   ms = ms.to_i
   case event
   when 'ping' then add_ping[name, ms, seq.to_i, rssi&.then { |r| r.empty? ? nil : r.to_i }]
-  when 'text' then notes << [ms, "#{from}番から文字を受信 (#{rssi}dBm)", :cyan]
-  when 'text_ok' then notes << [ms, "送った文字が#{from}番に届いた (#{rssi}dBm)", :green]
-  when 'text_lost' then notes << [ms, '送った文字が届かなかった', :red]
   when 'busy' then notes << [ms, '混雑のため送信をやめた', :yellow]
   when 'disconnect' then notes << [ms, '返事役のドングルが外れた', :red]
   when 'connect' then notes << [ms, '返事役のドングルにつながった', :dim]
@@ -47,13 +45,21 @@ on_listen = lambda do |name, line|
   add_ping["#{name} #{File.basename(port)}", ms.to_i, seq.to_i, rssi.to_s.empty? ? nil : rssi.to_i] if kind == 'ping'
 end
 
+on_message = lambda do |_, line|
+  ms, direction, peer, rssi, text = line.split("\t", 5)
+  messages << [ms.to_i, direction, peer, rssi, text]
+  messages.shift if messages.size > 50
+end
+
 follow = lambda do |name, command, handler|
   Thread.new do
     loop do
       Open3.popen2(*command, err: File::NULL) do |input, output, _|
         input.close
+        output.set_encoding(Encoding::UTF_8)
         output.each_line do |line|
-          next unless line.match?(/\A\d+,/)
+          line = line.scrub('?')
+          next unless line.match?(/\A\d+[,\t]/)
           lock.synchronize { errors.delete(name); handler.call(name, line.chomp) }
         end
       end
@@ -67,6 +73,7 @@ here = Socket.gethostname rescue `hostname`.strip
 logs = File.join(__dir__, 'logs')
 day = Time.now.strftime('%Y%m%d')
 follow["#{here} 返事役", ['tail', '-n', '600', '-F', "#{logs}/home-#{day}.csv"], on_home]
+follow['メッセージ', ['tail', '-n', '50', '-F', "#{logs}/messages-#{day}.tsv"], on_message]
 follow[here, ['tail', '-n', '1200', '-F', "#{logs}/listen-#{day}.csv"], on_listen]
 ARGV.each do |host|
   follow[host.delete_suffix('.local'),
@@ -74,7 +81,7 @@ ARGV.each do |host|
           "tail -n 400 -F work/lora-e220/logs/listen-#{day}.csv"], on_listen]
 end
 
-def draw(receivers, notes, errors)
+def draw(receivers, messages, notes, errors)
   now = (Time.now.to_f * 1000).to_i
   # 外したドングルは5分で表から消す。どれも古いときは消さない
   newest = receivers.values.filter_map { |l| l.last&.ms }.max
@@ -107,8 +114,18 @@ def draw(receivers, notes, errors)
     end
   end
   errors.each { |name, text| out << color("#{name}: #{text}", :yellow) }
+  out << '' << color('メッセージ (新しい順)', :dim)
+  out << color('まだありません', :dim) if messages.empty?
+  messages.last(8).reverse_each do |ms, direction, peer, rssi, text|
+    time = Time.at(ms / 1000).strftime('%H:%M:%S')
+    out << case direction
+           when 'in' then "#{time}  #{color("#{peer}番 → 家", :cyan)}  #{color(text, :bold)}  #{color("#{rssi}dBm", :dim)}"
+           when 'out' then "#{time}  #{color("家 → #{peer}番", :green)}  #{text}  #{color('届いた', :dim)}"
+           else "#{time}  #{color("家 → #{peer}番", :red)}  #{text}  #{color('届かなかった', :red)}"
+           end
+  end
   out << '' << color('できごと', :dim)
-  notes.last(8).reverse_each { |ms, text, tone| out << "#{Time.at(ms / 1000).strftime('%H:%M:%S')}  #{color(text, tone)}" }
+  notes.last(4).reverse_each { |ms, text, tone| out << "#{Time.at(ms / 1000).strftime('%H:%M:%S')}  #{color(text, tone)}" }
   rows = IO.console&.winsize&.first || 24
   print "\e[H", out.first(rows - 1).map { |l| "#{l}\e[K\n" }.join, "\e[J"
 end
@@ -116,7 +133,7 @@ end
 begin
   print "\e[?1049h\e[?25l"
   loop do
-    lock.synchronize { draw(receivers, notes, errors) }
+    lock.synchronize { draw(receivers, messages, notes, errors) }
     sleep 0.5
   end
 rescue Interrupt

@@ -89,7 +89,10 @@ class Home
       puts 'まだだれからも受信していません。受信したら送ります' unless @chat.peer
     end
     lost = @chat.timeout(E220.now)
-    event('text_lost', "届きませんでした: #{lost.text}", lost) if lost
+    if lost
+      event('text_lost', "届きませんでした: #{lost.text}", lost)
+      keep('lost', lost.to, nil, lost.text)
+    end
     return unless (message = @chat.next_message(E220.now))
     # ackを待つ間は状態を問い合わせない。届かなければ再送するので、混雑の確認もいらない
     @check = nil
@@ -107,7 +110,10 @@ class Home
     when :text then text(dongle, item, rssi)
     when :text_ack
       delivered = @chat.ack(item)
-      event('text_ok', "届きました ##{item.seq}: #{delivered.text}", item, rssi) if delivered
+      if delivered
+        event('text_ok', "届きました ##{item.seq}: #{delivered.text}", item, rssi)
+        keep('out', item.from, rssi, delivered.text)
+      end
     else other(item, rssi)
     end
   end
@@ -137,6 +143,7 @@ class Home
     shown = item.text.gsub(/[[:cntrl:]]/, '.') # 端末の制御に使われないようにする
     if @chat.new?(item)
       event('text', "★ #{item.from}から #{rssi || '?'}dBm: #{shown}", item, rssi)
+      keep('in', item.from, rssi, shown)
     else
       event('text_again', "再送を受信 ##{item.seq}", item, rssi)
     end
@@ -147,6 +154,13 @@ class Home
                             unix: Time.now.to_i, home_rssi: rssi, home_count: count)
     dongle.send_to(item.from, CHANNEL, packet.encode)
     @check = E220.now + CHECK if @strict
+  end
+
+  # メッセージの本文。watch.rb が表示する。1行に unix_ms、向き、相手、RSSI、本文をタブ区切りで書く
+  def keep(direction, peer, rssi, text)
+    now = Time.now
+    row = [(now.to_r * 1000).to_i, direction, peer, rssi, text.gsub(/[[:cntrl:]]/, '.')].join("\t")
+    File.write(File.join(@log_dir, now.strftime('messages-%Y%m%d.tsv')), "#{row}\n", mode: 'a')
   end
 
   def event(name, text, packet = nil, rssi = nil)

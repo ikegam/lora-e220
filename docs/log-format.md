@@ -62,7 +62,7 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 | `text_ok` / `text_lost` | 送ったメッセージが届いた / 再送しても届かなかった |
 | `start` / `stop` / `connect` / `disconnect` | 開始、終了、ドングルの接続、切断 |
 
-メッセージの本文は書かない (画面にだけ出す)。`text_sent` と `text_lost` の `from` は家のアドレス。
+メッセージの本文はこのCSVには書かず、`logs/messages-YYYYMMDD.tsv` (unix_ms、向き `in`/`out`/`lost`、相手、RSSI、本文) に残す。`text_sent` と `text_lost` の `from` は家のアドレス。
 
 `map.rb` に渡すと、`lost` のうち家に届いていたものを「行きだけ届いた」に分ける。連番が同じで、時刻の差が10秒以内の行を同じpingとみなす。
 

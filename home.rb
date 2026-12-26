@@ -70,11 +70,6 @@ class Home
     event('busy', '混雑のため、モデムが送信をやめました')
   end
 
-  def send_packet(dongle, packet)
-    dongle.send_to(packet.to, CHANNEL, packet.encode)
-    @check = E220.now + CHECK if @strict
-  end
-
   # 入力が閉じていたり、バックグラウンドで読めなかったりしたら、受信だけ続ける
   def read_typed_lines
     trap('TTIN', 'IGNORE') # 既定では、バックグラウンドで入力を読むと全体が止まる
@@ -96,7 +91,9 @@ class Home
     lost = @chat.timeout(E220.now)
     event('text_lost', "届きませんでした: #{lost.text}", lost) if lost
     return unless (message = @chat.next_message(E220.now))
-    send_packet(dongle, message)
+    # ackを待つ間は状態を問い合わせない。届かなければ再送するので、混雑の確認もいらない
+    @check = nil
+    dongle.send_to(message.to, CHANNEL, message.encode)
     event('text_sent', "#{message.to}へ送信 ##{message.seq}: #{message.text}", message)
   end
 
@@ -148,7 +145,8 @@ class Home
   def answer(dongle, kind, item, rssi, count)
     packet = LoraPacket.new(kind:, from: @address, to: item.from, seq: item.seq,
                             unix: Time.now.to_i, home_rssi: rssi, home_count: count)
-    send_packet(dongle, packet)
+    dongle.send_to(item.from, CHANNEL, packet.encode)
+    @check = E220.now + CHECK if @strict
   end
 
   def event(name, text, packet = nil, rssi = nil)

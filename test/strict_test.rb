@@ -27,7 +27,8 @@ Dir.mktmpdir do |dir|
   master, slave = PTY.open
   slave.binmode.raw!
   master.binmode
-  pid = spawn('ruby', File.join(ROOT, 'home.rb'), slave.path, '1', dir, in: File::NULL, out: File::NULL)
+  keys_in, keys = IO.pipe
+  pid = spawn('ruby', File.join(ROOT, 'home.rb'), slave.path, '1', dir, in: keys_in, out: File::NULL)
   begin
     test('strict: home.rbがpongを返し、あとで混雑を確かめて記録する') do
       sleep 0.7
@@ -46,6 +47,15 @@ Dir.mktmpdir do |dir|
       same E220.unhex('fffff0a1'), master.readpartial(16).b
       sleep 0.2
       ok File.read(Dir[File.join(dir, '*.csv')].first).include?(',busy,'), 'busyの記録がない'
+    end
+    test('strict: 文字を送ったら、ackを待つ間は状態を問い合わせない') do
+      keys.puts 'a'
+      master.write(StrictDecoder.frame(1, LoraPacket.new(kind: :ping, from: 3, to: 1, seq: 6, unix: 0).encode, -80))
+      out = ''.b
+      limit = E220.now + 3.5
+      out << master.read_nonblock(64) if master.wait_readable(0.2) while E220.now < limit
+      sent = out.index("LR\x13".b) or raise '文字を送っていない'
+      ok !out.byteslice(sent..).include?(E220.unhex('ffffc1a1')), '状態を問い合わせた'
     end
   ensure
     Process.kill('TERM', pid)

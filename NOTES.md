@@ -52,12 +52,13 @@
 - `ident.rb` どのポートが何台目かを通信で調べる (通常モード)
 - `many_to_one.rb`、`relay.rb` 多対1と中継 (通常モード)
 - `airtime.rb`、`broadcast_burst.rb` 送信時間の内訳、一斉送信と連続送信 (通常モード)
-- `home.rb PORT 番号` 距離試験の家側。pingに自動で返事をする
+- `home.rb PORT 番号` 距離試験の家側。pingに自動で返事をする。文字メッセージも受け、1行打つと最後に受信した相手に送る
 - `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
 - `ruby test/run.rb` テスト
+- `strict.rb PORT on|off` Strict Modeの切り替え (設定モード)、`strict_test.rb`、`carrier_sense.rb` (通常モード)。[08](exp/08-strict-mode.md) の注意を読むこと
 - `probe_lines.rb` DTR/RTSの配線確認 (設定モード)
 - `scan_all.rb`, `wait_config.rb` 最初のバックアップに使ったもの
-- `lib/e220.rb` シリアル通信とE220の共通処理
+- `lib/e220.rb` シリアル通信とE220の共通処理。`lib/lora_packet.rb` 電文、`lib/lora_chat.rb` メッセージの再送と重複の判定
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

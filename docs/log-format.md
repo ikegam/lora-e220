@@ -29,6 +29,22 @@ unix_ms,time_synced,seq,result,rssi_tab5_dbm,rssi_home_dbm,rtt_ms,home_count
 - ping 1つにつき1行。返事が来たときか、次のpingを送る直前に書く
 - 送るたびに書き足し、すぐmicroSDに反映する。電源が切れても、失うのは最後の行だけになる
 
+### メッセージの記録
+文字メッセージは、別のファイル `notes-NNNN.csv` に書く。番号は同じ起動の `lora-NNNN.csv` と同じ。最初のメッセージのときに作る。`map.rb` は読まない。
+```
+unix_ms,time_synced,direction,text
+1767225600000,1,sent,"公園の入口, 北側"
+1767225630000,1,received,"おかえり"
+```
+| 列 | 内容 |
+|---|---|
+| `unix_ms` | Enterを押した時刻、または受けた時刻。届いた時刻ではない |
+| `time_synced` | 上の表と同じ |
+| `direction` | Tab5から送ったものは `sent`、受けたものは `received` |
+| `text` | 本文。**必ず `"` で囲み**、中の `"` は `""` と書く。このファイルだけの例外 |
+
+届かなかったメッセージも書く。圏外でも場所のメモとして使える。再送や重複では行を増やさない。
+
 ## 家側 (`home.rb` が `logs/home-YYYYMMDD.csv` に書く)
 ```
 unix_ms,event,from,seq,rssi_home_dbm,home_count
@@ -40,7 +56,12 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 | `pong` | 返事をドングルに渡した |
 | `other` | 正しいパケットだが、自分あてのpingではない |
 | `data` | それ以外のデータ、または壊れたパケット |
+| `text` / `text_again` | メッセージを初めて受けた / 同じものをもう一度受けた |
+| `text_sent` | メッセージをドングルに渡した。再送のたびに1行 |
+| `text_ok` / `text_lost` | 送ったメッセージが届いた / 再送しても届かなかった |
 | `start` / `stop` / `connect` / `disconnect` | 開始、終了、ドングルの接続、切断 |
+
+メッセージの本文は書かない (画面にだけ出す)。`text_sent` と `text_lost` の `from` は家のアドレス。
 
 `map.rb` に渡すと、`lost` のうち家に届いていたものを「行きだけ届いた」に分ける。連番が同じで、時刻の差が10秒以内の行を同じpingとみなす。
 

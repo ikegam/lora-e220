@@ -1,23 +1,29 @@
 # 距離試験の家側。pingを受けたら、受信強度と時刻を入れたpongを返す (通常モード、DIP ON・ON)。
+# 文字メッセージも受けて表示する。1行打ってEnterを押すと、最後に受信した相手に送る。
 # 使い方: ruby home.rb PORT HOME_ADDR [LOG_DIR]
 # 記録: logs/home-YYYYMMDD.csv (列は docs/log-format.md)。Ctrl-Cで終了。
 # 環境ノイズ (C0 C1 C2 C3) は問い合わせない。受信中のデータが失われるため。
 require 'fileutils'
 require_relative 'lib/lora_packet'
+require_relative 'lib/lora_chat'
 
 class Home
   CHANNEL = 0
   QUIET = 0.05   # これだけ途切れたら、パケットの終わりとみなす (秒)
+  WAIT = 0.2     # 受信がないときに、送るものを確かめる間隔 (秒)
   RETRY = 2      # つなぎ直しの間隔 (秒)
   HEADER = 'unix_ms,event,from,seq,rssi_home_dbm,home_count'
 
   def initialize(port, address, log_dir)
     @port, @address, @log_dir = port, address, log_dir
     @count = 0
+    @chat = LoraChat.new(address)
+    @typed = Queue.new
   end
 
   def run
     event('start', "開始: #{@port} アドレス#{@address}")
+    read_typed_lines
     loop do
       connect_and_serve
     rescue SystemCallError, IOError => e
@@ -37,30 +43,87 @@ class Home
       event('connect', '接続しました。pingを待っています')
       decoder = LoraDecoder.new
       loop do
-        bytes = dongle.read(1, decoder.pending? ? QUIET : 1)
+        bytes = dongle.read(1, decoder.pending? ? QUIET : WAIT)
         found = bytes.empty? ? decoder.idle : decoder.feed(bytes + dongle.read_now)
         found.each { |item, rssi| receive(dongle, item, rssi) }
+        chat(dongle) unless decoder.pending?
       end
     end
   end
 
+  # 入力が閉じていたり、バックグラウンドで読めなかったりしたら、受信だけ続ける
+  def read_typed_lines
+    trap('TTIN', 'IGNORE') # 既定では、バックグラウンドで入力を読むと全体が止まる
+    Thread.new do
+      $stdin.set_encoding(Encoding::UTF_8)
+      while (line = $stdin.gets)
+        @typed << line
+      end
+    rescue SystemCallError, IOError
+      nil
+    end
+  end
+
+  def chat(dongle)
+    until @typed.empty?
+      @chat.say(@typed.pop)
+      puts 'まだだれからも受信していません。受信したら送ります' unless @chat.peer
+    end
+    lost = @chat.timeout(E220.now)
+    event('text_lost', "届きませんでした: #{lost.text}", lost) if lost
+    return unless (message = @chat.next_message(E220.now))
+    dongle.send_to(message.to, CHANNEL, message.encode)
+    event('text_sent', "#{message.to}へ送信 ##{message.seq}: #{message.text}", message)
+  end
+
   def receive(dongle, item, rssi)
     return event('data', "ほかのデータ #{item.bytesize}バイト: #{E220.hex(item[0, 24])}") if item.is_a?(String)
-    unless item.kind == :ping && item.to == @address
-      return event('other', "自分あてのpingではない: #{item.kind} #{item.from}→#{item.to} ##{item.seq}", item, rssi)
-    end
+    return other(item, rssi) unless item.to == @address
 
+    case item.kind
+    when :ping then ping(dongle, item, rssi)
+    when :text then text(dongle, item, rssi)
+    when :text_ack
+      delivered = @chat.ack(item)
+      event('text_ok', "届きました ##{item.seq}: #{delivered.text}", item, rssi) if delivered
+    else other(item, rssi)
+    end
+  end
+
+  def other(item, rssi)
+    event('other', "自分あてのpingではない: #{item.kind} #{item.from}→#{item.to} ##{item.seq}", item, rssi)
+  end
+
+  def ping(dongle, item, rssi)
     @count = (@count + 1) & 0xFFFF
-    pong = LoraPacket.new(kind: :pong, from: @address, to: item.from, seq: item.seq,
-                          unix: Time.now.to_i, home_rssi: rssi, home_count: @count)
+    @chat.heard(item.from, E220.now, ping: true)
     # 返信が先、記録は後。書けなかったpingも記録は残す
     begin
-      dongle.send_to(item.from, CHANNEL, pong.encode)
+      answer(dongle, :pong, item, rssi, @count)
       sent = true
     ensure
       event('ping', "ping ##{item.seq} #{item.from}から #{rssi || '?'}dBm 累計#{@count}", item, rssi)
     end
     event('pong', "pong ##{item.seq} #{item.from}へ", item, rssi) if sent
+  end
+
+  # 重複していてもackは返す。前のackが届かなかったとわかるため
+  def text(dongle, item, rssi)
+    @chat.heard(item.from, E220.now)
+    answer(dongle, :text_ack, item, rssi, 0)
+  ensure
+    shown = item.text.gsub(/[[:cntrl:]]/, '.') # 端末の制御に使われないようにする
+    if @chat.new?(item)
+      event('text', "★ #{item.from}から #{rssi || '?'}dBm: #{shown}", item, rssi)
+    else
+      event('text_again', "再送を受信 ##{item.seq}", item, rssi)
+    end
+  end
+
+  def answer(dongle, kind, item, rssi, count)
+    packet = LoraPacket.new(kind:, from: @address, to: item.from, seq: item.seq,
+                            unix: Time.now.to_i, home_rssi: rssi, home_count: count)
+    dongle.send_to(item.from, CHANNEL, packet.encode)
   end
 
   def event(name, text, packet = nil, rssi = nil)

@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LoRa受信</title>
+<style>
+:root{color-scheme:light dark}
+body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px}
+h1{font-size:1.3rem;margin:0 0 8px}
+button{font:inherit;padding:12px 20px;min-height:48px}
+#rssi{font-size:3rem;font-variant-numeric:tabular-nums;margin:8px 0 0}
+#state,#log{overflow-wrap:anywhere}
+ul{list-style:none;padding:0}
+li{border-top:1px solid #8886;padding:8px 0}
+.error{color:light-dark(#b00020,#ff8a80)}
+</style>
+<h1>LoRa受信</h1>
+<p>ドングルをつないで、聞こえた電波を表示します。電波は出しません。</p>
+<button id="connect">ドングルをつなぐ</button> <button id="copy">記録をコピー</button>
+<p id="state" role="status">まだつないでいません</p>
+<p id="rssi">--- dBm</p>
+<p><span id="count">0</span>個 受信</p>
+<ul id="log"></ul>
+<p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
+<script type="module">
+import { Ch340, Frames, ASK_STATUS, describe } from './lora.js';
+const $ = id => document.getElementById(id);
+const lines = [];
+let port, count = 0;
+
+function state(text, error = false) {
+  $('state').textContent = text; $('state').className = error ? 'error' : '';
+  note(text);
+}
+function note(text) { lines.push(`${new Date().toLocaleTimeString('ja-JP')} ${text}`); if (lines.length > 2000) lines.shift(); }
+function show(text) {
+  note(text);
+  const li = document.createElement('li');
+  li.textContent = lines.at(-1);
+  $('log').prepend(li);
+  while ($('log').children.length > 100) $('log').lastChild.remove();
+}
+
+async function run(device) {
+  port = new Ch340(device);
+  await port.open();
+  state(`USBはつながりました (CH340 ver ${port.version.toString(16)})。モデムを確認中…`);
+  const frames = new Frames();
+  let answered = false;
+  const timer = setTimeout(() => { if (!answered) state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true); }, 2000);
+  await port.send(ASK_STATUS);
+  try { await navigator.wakeLock?.request('screen'); } catch { /* only keeps the screen on */ }
+  try {
+    for (;;) {
+      for (const f of frames.push(await port.receive(), performance.now())) {
+        answered = true;
+        if (f.kind === 'status') { state(`受信中。まわりの雑音 ${f.noise}dBm`); continue; }
+        $('rssi').textContent = `${f.rssi} dBm`;
+        $('count').textContent = ++count;
+        show(`${describe(f.data).text}  ${f.rssi}dBm`);
+      }
+    }
+  } finally { clearTimeout(timer); }
+}
+
+$('connect').onclick = async () => {
+  if (!navigator.usb) return state('このブラウザではUSBを使えません。AndroidのChromeで開いてください', true);
+  $('connect').disabled = true;
+  try {
+    await run(await navigator.usb.requestDevice({ filters: [Ch340.filter] }));
+  } catch (e) {
+    state(e.name === 'NotFoundError' ? 'ドングルが選ばれませんでした' : `切れました: ${e.name}: ${e.message}`, true);
+    try { await port?.close(); } catch { /* already gone */ }
+  }
+  $('connect').disabled = false;
+};
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('copy').textContent = 'コピーしました'; }
+  catch (e) { state(`コピーできません: ${e.message}`, true); }
+};
+</script>
+</html>

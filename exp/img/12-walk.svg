@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 770 745" width="770" height="745" font-family="sans-serif" font-size="15" fill="#222">
 <title>歩いた道と、届いたかどうか</title>
 <rect width="100%" height="100%" fill="#fff"/>
-<circle cx="30" cy="30" r="7" fill="#12a150"/><text x="44" y="35">往復できた 156回</text>
-<circle cx="200" cy="30" r="7" fill="#ff9500"/><text x="214" y="35">行きだけ届いた 64回</text>
-<circle cx="400" cy="30" r="7" fill="#d92020"/><text x="414" y="35">届かなかった 131回</text>
+<circle cx="542" cy="466" r="130" fill="none" stroke="#bbb" stroke-dasharray="4 5"/><text x="542" y="352" text-anchor="middle" fill="#777" font-size="13">100m</text>
+<circle cx="542" cy="466" r="260" fill="none" stroke="#bbb" stroke-dasharray="4 5"/><text x="542" y="222" text-anchor="middle" fill="#777" font-size="13">200m</text>
+<circle cx="542" cy="466" r="390" fill="none" stroke="#bbb" stroke-dasharray="4 5"/><text x="542" y="92" text-anchor="middle" fill="#777" font-size="13">300m</text>
+<circle cx="30" cy="30" r="7" fill="#12a150"/><text x="44" y="35">往復できた 208回</text>
+<circle cx="200" cy="30" r="7" fill="#ff9500"/><text x="214" y="35">行きだけ届いた 87回</text>
+<circle cx="400" cy="30" r="7" fill="#d92020"/><text x="414" y="35">届かなかった 140回</text>
 <circle cx="60" cy="412" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="60" cy="412" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="60" cy="412" r="5.5" fill="#d92020" stroke="#fff"/>
@@ -127,10 +130,19 @@
 <circle cx="313" cy="435" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="315" cy="434" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="322" cy="431" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="326" cy="429" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="330" cy="257" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="330" cy="427" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="334" cy="425" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="338" cy="423" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="345" cy="247" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="350" cy="417" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="352" cy="240" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="352" cy="416" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="357" cy="413" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="359" cy="234" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="409" cy="418" r="5.5" fill="#d92020" stroke="#fff"/>
+<circle cx="416" cy="419" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="563" cy="604" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="666" cy="200" r="5.5" fill="#d92020" stroke="#fff"/>
 <circle cx="666" cy="572" r="5.5" fill="#d92020" stroke="#fff"/>
@@ -158,22 +170,45 @@
 <circle cx="304" cy="437" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="309" cy="437" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="321" cy="261" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="342" cy="421" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="346" cy="419" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="364" cy="414" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="366" cy="227" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="372" cy="415" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="381" cy="416" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="388" cy="416" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="395" cy="417" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="402" cy="418" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="413" cy="181" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="424" cy="420" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="428" cy="175" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="431" cy="420" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="433" cy="177" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="435" cy="178" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="438" cy="421" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="440" cy="180" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="442" cy="422" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="445" cy="182" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="447" cy="424" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="449" cy="184" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="451" cy="426" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="455" cy="428" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="460" cy="430" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="464" cy="433" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="468" cy="192" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="468" cy="435" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="480" cy="441" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="500" cy="450" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="550" cy="647" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="553" cy="636" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="554" cy="632" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="558" cy="618" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="561" cy="610" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="565" cy="469" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="565" cy="597" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="567" cy="590" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="572" cy="576" r="5.5" fill="#ff9500" stroke="#fff"/>
+<circle cx="574" cy="569" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="584" cy="118" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="586" cy="651" r="5.5" fill="#ff9500" stroke="#fff"/>
 <circle cx="603" cy="649" r="5.5" fill="#ff9500" stroke="#fff"/>
@@ -217,32 +252,84 @@
 <circle cx="454" cy="186" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="458" cy="188" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="463" cy="190" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="472" cy="437" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="473" cy="194" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="476" cy="439" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="480" cy="196" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="484" cy="443" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="485" cy="192" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="488" cy="445" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="492" cy="447" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="496" cy="184" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="496" cy="449" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="504" cy="452" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="508" cy="453" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="509" cy="174" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="512" cy="455" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="516" cy="456" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="520" cy="458" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="524" cy="163" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="524" cy="460" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="528" cy="461" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="532" cy="463" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="533" cy="156" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="536" cy="464" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="540" cy="151" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="540" cy="466" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="545" cy="469" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="547" cy="468" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="548" cy="468" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="548" cy="654" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="549" cy="652" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="550" cy="467" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="550" cy="650" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="551" cy="142" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="551" cy="643" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="551" cy="645" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="552" cy="467" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="552" cy="638" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="552" cy="641" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="553" cy="466" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="553" cy="634" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="553" cy="655" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="555" cy="465" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="555" cy="629" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="556" cy="625" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="557" cy="465" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="558" cy="464" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="560" cy="464" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="561" cy="654" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="562" cy="134" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="562" cy="463" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="563" cy="463" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="564" cy="465" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="566" cy="473" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="567" cy="477" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="568" cy="480" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="568" cy="484" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="569" cy="488" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="569" cy="653" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="570" cy="492" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="570" cy="583" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="571" cy="496" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="571" cy="497" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="573" cy="126" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="574" cy="512" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="575" cy="515" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="576" cy="518" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="576" cy="562" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="577" cy="521" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="577" cy="523" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="578" cy="526" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="578" cy="652" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="579" cy="529" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="579" cy="531" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="579" cy="555" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="580" cy="534" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="581" cy="537" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="581" cy="548" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="582" cy="540" r="5.5" fill="#12a150" stroke="#fff"/>
+<circle cx="582" cy="542" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="594" cy="650" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="595" cy="109" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="605" cy="101" r="5.5" fill="#12a150" stroke="#fff"/>
@@ -355,5 +442,6 @@
 <circle cx="709" cy="395" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="709" cy="400" r="5.5" fill="#12a150" stroke="#fff"/>
 <circle cx="710" cy="390" r="5.5" fill="#12a150" stroke="#fff"/>
+<text x="542" y="477" font-size="32" text-anchor="middle" stroke="#fff" stroke-width="5" paint-order="stroke">★</text><text x="560" y="490" font-weight="bold" stroke="#fff" stroke-width="4" paint-order="stroke">家</text>
 <path d="M30 713v8h130v-8" fill="none" stroke="#222" stroke-width="2"/><text x="95" y="711" text-anchor="middle">100m</text>
 </svg>

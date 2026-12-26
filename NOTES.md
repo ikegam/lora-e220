@@ -58,6 +58,7 @@
 - `strict.rb PORT on|off` Strict Modeの切り替え (設定モード)、`strict_test.rb`、`carrier_sense.rb` (通常モード)。[08](exp/08-strict-mode.md) の注意を読むこと
 - `config_all.rb` つないだ全部に今の標準設定を書く (設定モード)、`strict_matrix.rb` 全組み合わせの確認、`listen.rb PORT...` 家側の聞き役 (通常モード)
 - `e220/` RustのドライバとCLI。LinuxとTab5で共用
+- `watch.rb [ほかのPC...]` 受信状況を1画面に表示 (記録を読むだけ)
 - `probe_lines.rb` DTR/RTSの配線確認 (設定モード)
 - `scan_all.rb`, `wait_config.rb` 最初のバックアップに使ったもの
 - `lib/e220.rb` シリアル通信とE220の共通処理。`lib/lora_packet.rb` 電文、`lib/lora_chat.rb` メッセージの再送と重複の判定

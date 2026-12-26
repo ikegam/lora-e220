@@ -1,4 +1,5 @@
 # Does DTR/RTS drive M0/M1? With DIP OFF/OFF, config replies should vanish when a wired line goes low. Read-only.
+# usage: ruby measure/probe_lines.rb   (exp/00)
 require_relative '../lib/e220'
 
 def flag(value) = value ? 'True' : 'False'

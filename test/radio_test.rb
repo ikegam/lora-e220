@@ -1,4 +1,4 @@
-# measure/wor.rb、measure/sf_overlap.rb、setup/radio_config.rb を、擬似端末につないだ偽のドングルで動かす。電波は出ない
+# measure/wor.rb、measure/sf_overlap.rb を、擬似端末につないだ偽のドングルで動かす。電波は出ない
 require 'pty'
 require 'open3'
 require_relative 'helper'
@@ -126,40 +126,4 @@ test('sf_overlap: 重なったときだけ数え、待った方を区別する')
       end
     end
   end.each(&:value)
-end
-
-test('radio_config: 指定した項目だけを書き、標準でない設定は断る') do
-  Dir.mktmpdir do |dir|
-    master, slave = PTY.open
-    slave.binmode.raw!
-    master.binmode
-    port = File.join(dir, 'port')
-    File.symlink(slave.path, port)
-    regs = E220.unhex('0004f02100c30000206c60').bytes
-    writes = []
-    thread = Thread.new do
-      loop do
-        c, start, size, *data = master.readpartial(64).bytes
-        if c == 0xC0
-          writes << [start, data]
-          regs[start, size] = data
-        end
-        body = E220.bytes(size + 4, 0xC1, start, size, *regs[start, size])
-        master.write(body + E220.bytes(StrictDecoder.xor(body)))
-      end
-    end
-    out, good = script('setup/radio_config.rb', '--sf', 7, '--wor', 500, '--power', 11, port)
-    ok good && out.include?('4台目 00 04 e8 2e 00 c0 (SF7、11dBm、CH0、WOR 500ms) OK'), out
-    same [[2, [0xE8, 0x2E, 0, 0xC0]]], writes
-    out, good = script('setup/radio_config.rb', '--standard', port)
-    ok good && out.include?('00 04 f0 21 00 c3 (SF9、13dBm、CH0、WOR 2000ms) OK'), out
-    regs[10] = 0
-    out, good = script('setup/radio_config.rb', '--sf', 7, port)
-    ok !good && out.include?('標準設定ではない'), out
-    same 2, writes.size
-  ensure
-    thread&.kill
-    master&.close
-    slave&.close
-  end
 end

@@ -1,0 +1,20 @@
+# The side of the range test that stays in place, on top of lora0.
+# A message can be sent with:  echo こんにちは > $XDG_RUNTIME_DIR/lora-home/say
+[Unit]
+Description=Answers pings and keeps messages over LoRa
+After=lora0.service
+Wants=lora0.service
+StartLimitIntervalSec=0
+
+[Service]
+# ADDRESS=1..254, the same file as for lora0
+EnvironmentFile=%h/.config/lora0.conf
+RuntimeDirectory=lora-home
+ExecStartPre=/usr/bin/mkfifo -m 600 %t/lora-home/say
+# Opened for reading and writing, the pipe has no end.
+ExecStart=/bin/sh -c 'exec %h/.local/bin/e220 home %t/lora0-raw --address ${ADDRESS} --logs %h/work/lora-e220/logs <>%t/lora-home/say'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

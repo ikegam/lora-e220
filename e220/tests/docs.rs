@@ -1,5 +1,6 @@
 //! The examples in docs/protocol.md, read from the document itself.
 
+use e220::coap::{Handled, Post, Server};
 use e220::protocol::{Decoder, Kind, Packet, Rx, Text};
 
 /// Bytes of the example that starts with `name`, which may continue on
@@ -35,4 +36,21 @@ fn examples_match_the_document() {
         Decoder::default().feed(&bytes, |rx| got.push(rx));
         assert_eq!(got, [decoded], "{name}");
     }
+}
+
+/// The hex digits after `name` in the CoAP example.
+fn coap_example(name: &str) -> Vec<u8> {
+    let doc = include_str!("../../docs/protocol.md");
+    let line = doc.lines().skip_while(|l| !l.starts_with("POST (")).find(|l| l.contains(name)).unwrap();
+    let start = line.find(name).unwrap() + name.len();
+    line[start..].split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
+}
+
+#[test]
+fn coap_examples_match_the_document() {
+    let post = Post { id: Some(0x01020304), written: 1_798_254_000, text: "公園".into() };
+    let request = post.request(0xABCD);
+    assert_eq!(request, coap_example("「公園」)"));
+    let handled = Server::default().receive(0, ([10, 220, 0, 3], 5683), &request, "");
+    assert_eq!(handled, Handled::Request { reply: Some(coap_example("返事")), post: Some(post) });
 }

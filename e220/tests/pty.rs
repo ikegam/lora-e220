@@ -26,11 +26,13 @@ struct Fake {
     config_mode: bool,
     /// Ignores writes to this register.
     stuck: Option<u8>,
+    /// Reads and writes of the tag must be one register at a time.
+    single_tag: bool,
     /// Every packet written, with its header.
     sent: Vec<Vec<u8>>,
     /// Drops the next n packets because the channel is busy (Strict Mode).
     busy: u32,
-    /// Answers pings and texts like home.rb; the first n packets get lost.
+    /// Answers pings and texts like `home`; the first n packets get lost.
     home: Option<u32>,
 }
 
@@ -39,7 +41,8 @@ impl Fake {
         let mut registers = [0; 256];
         registers[..11].copy_from_slice(&[0, 3, 0xE8, 0x21, 0, 0xC3, 0xFF, 0xFF, 0x20, 0x14, 0x0D]);
         registers[0xA0..0xA5].copy_from_slice(&[0, 2, 9, 0x92, 0xC7]);
-        Self { registers, config_mode, stuck: None, sent: Vec::new(), busy: 0, home: None }
+        registers[0xE0..0xF0].fill(0xFF);
+        Self { registers, config_mode, stuck: None, single_tag: false, sent: Vec::new(), busy: 0, home: None }
     }
 
     fn strict(&self) -> bool {
@@ -79,6 +82,7 @@ impl Fake {
             let &[command, start, n, ref values @ ..] = &b[..] else { return error };
             let range = start as usize..start as usize + n as usize;
             match command {
+                _ if self.single_tag && start >= 0xE0 && n > 1 => return error,
                 0xC1 if values.is_empty() => {}
                 // Two registers from 0x09 at once are refused (strict.rb).
                 0xC0 if values.len() == n as usize && !(start == 9 && n > 1) => {
@@ -90,7 +94,9 @@ impl Fake {
                 }
                 _ => return error,
             }
-            return self.frame(&[&[0xC1, start, n], &self.registers[range]].concat());
+            let mut shown = self.registers;
+            shown[6..8].fill(0); // the key can't be read
+            return self.frame(&[&[0xC1, start, n], &shown[range]].concat());
         }
         match b[..] {
             [0xFF, 0xFF, 0xC1, start, n] if self.strict() => {
@@ -352,6 +358,66 @@ fn cli_settings() {
         assert!(!ok && !text.contains("after"), "{bad}: {text}");
     }
     assert_eq!(pty.registers(0..3), [0, 7, 0xF0]);
+}
+
+#[test]
+fn cli_strict_options() {
+    let pty = Pty::new(strict_fake(true));
+    let all = "--destination off --size off --rx-checksum off --tx-checksum on --aux-wait 512 --low-voltage off";
+    let (ok, text) = pty.cli("config", all);
+    assert!(ok && text.contains("destination off, size off, rx-checksum off, tx-checksum on"), "{text}");
+    assert!(text.contains("aux-wait 512 ms, low-voltage off"), "{text}");
+    assert_eq!(pty.registers(9..11), [0xD1, 0x60]);
+    // From there, with checksums on commands, back to the standard.
+    let (ok, text) = pty.cli("config", "--standard --sf 7 --wor 500 --power 11");
+    assert!(ok, "{text}");
+    assert_eq!(pty.registers(0..6), [0, 3, 0xE8, 0x2E, 0, 0xC0]);
+    assert_eq!(pty.registers(9..11), [0x6C, 0x60]);
+    for bad in ["--strict off --size on", "--strict off --aux-wait 0", "--aux-wait 3", "--standard on"] {
+        let (ok, text) = pty.cli("config", bad);
+        assert!(!ok && !text.contains("after"), "{bad}: {text}");
+    }
+    assert_eq!(pty.registers(9..11), [0x6C, 0x60]);
+    // A dongle without a time limit for the free channel isn't taken over.
+    pty.fake.lock().unwrap().registers[10] = 0;
+    let (ok, text) = pty.cli("config", "--sf 9");
+    assert!(!ok && pty.registers(2..3) == [0xE8], "{text}");
+    let (ok, text) = pty.cli("config", "--sf 9 --carrier 100");
+    assert!(ok && pty.registers(10..11) == [0x60], "{text}");
+}
+
+#[test]
+fn cli_key_and_tag() {
+    for (fake, single_tag) in [(strict_fake(true), true), (Fake::new(true), false)] {
+        let pty = Pty::new(Fake { single_tag, ..fake });
+        let before = pty.registers(0..11);
+        assert!(pty.cli("info", "").1.contains("tag        none"));
+        let (ok, text) = pty.cli("config", "--key 12aB --tag lager-1 --dry-run");
+        assert!(ok && pty.registers(0..11) == before && !text.to_lowercase().contains("12ab"), "{text}");
+        let (ok, text) = pty.cli("config", "--key 12aB --tag lager-1");
+        assert!(ok && text.contains("tag        lager-1") && text.contains("can't be read back"), "{text}");
+        assert!(!text.to_lowercase().contains("12ab"), "{text}");
+        assert_eq!(pty.registers(6..8), [0x12, 0xAB]);
+        assert_eq!(pty.registers(0xE0..0xF0), b"lager-1\0\0\0\0\0\0\0\0\0");
+        // Other settings leave both alone.
+        assert!(pty.cli("config", "--power 5").0);
+        assert_eq!((pty.registers(6..8), pty.registers(0xE0..0xE2)), (vec![0x12, 0xAB], b"la".to_vec()));
+        for bad in ["--key 1", "--key 12345", "--tag 0123456789abcdefg"] {
+            assert!(!pty.cli("config", bad).0, "{bad}");
+        }
+    }
+    let pty = Pty::new(Fake { stuck: Some(0xE3), ..strict_fake(true) });
+    let (ok, text) = pty.cli("config", "--tag lager-1");
+    assert!(!ok && text.contains("0xe3 was not written"), "{text}");
+}
+
+#[test]
+fn cli_several_ports() {
+    let (a, b) = (Pty::new(strict_fake(true)), Pty::new(strict_fake(false)));
+    let (ok, text) = a.cli("info", &b.path);
+    assert!(!ok && text.contains("SF7 / 125") && text.contains("1 of 2 failed"), "{text}");
+    let (ok, text) = a.cli("config", &format!("{} --address 5", b.path));
+    assert!(!ok && a.registers(0..2) == [0, 3], "{text}");
 }
 
 #[test]

@@ -109,7 +109,7 @@ pub enum WakeDelay {
 /// Strict Mode, registers 0x09 and 0x0A.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strict {
-    /// Switches the low voltage protection off (bit 7).
+    /// Bit 7: the modem stops below 2.9 V, not only below 2.0 V.
     pub low_voltage_off: bool,
     /// Received packets carry the address they were sent to.
     pub destination: bool,
@@ -188,8 +188,8 @@ impl Strict {
     }
 }
 
-/// All settings except the encryption key, which can't be read back and is
-/// never touched.
+/// All settings except the encryption key, which can't be read back
+/// ([`crate::Configurator::write_key`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Config {
     /// 0xFFFF receives everything on the channel.

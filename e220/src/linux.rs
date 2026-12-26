@@ -3,7 +3,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::vec::Vec;
@@ -25,10 +25,16 @@ fn check(result: libc::c_int) -> io::Result<libc::c_int> {
     Ok(result)
 }
 
+/// By its device number: 136 to 143 are pseudo terminals.
+fn is_pty(file: &File) -> io::Result<bool> {
+    Ok((136..=143).contains(&libc::major(file.metadata()?.rdev())))
+}
+
 impl SerialPort {
     /// Opens a port, raw 8N1, and drops what it had received. Nobody else can
     /// open it from then on. Someone who already has it open keeps it, and
-    /// would take away part of the data.
+    /// would take away part of the data. A pseudo terminal, such as
+    /// `lora0-raw`, is only kept from other programs that use this driver.
     pub fn open(path: impl AsRef<Path>, baud: Baud) -> io::Result<Self> {
         let file =
             OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(path)?;
@@ -47,7 +53,14 @@ impl SerialPort {
         // SAFETY: fd is open for all calls, and termios is plain data that
         // tcgetattr fills in.
         unsafe {
-            check(libc::ioctl(fd, libc::TIOCEXCL))?;
+            if libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) < 0 {
+                return Err(io::Error::from_raw_os_error(libc::EBUSY));
+            }
+            // This would outlive a killed program for as long as the other end
+            // of a pseudo terminal is open.
+            if !is_pty(&port.file)? {
+                check(libc::ioctl(fd, libc::TIOCEXCL))?;
+            }
             let mut t: libc::termios = std::mem::zeroed();
             check(libc::tcgetattr(fd, &mut t))?;
             libc::cfmakeraw(&mut t);
@@ -156,6 +169,10 @@ impl Pty {
             check(libc::openpty(&mut ours, &mut theirs, null(), &t, std::ptr::null()))?;
             let (file, other_end) = (File::from_raw_fd(ours), File::from_raw_fd(theirs));
             check(libc::fcntl(ours, libc::F_SETFL, libc::O_NONBLOCK))?;
+            // A child process that holds them would hide the end of this one.
+            for fd in [ours, theirs] {
+                check(libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC))?;
+            }
             let mut name = [0 as libc::c_char; libc::PATH_MAX as usize];
             match libc::ptsname_r(ours, name.as_mut_ptr(), name.len()) {
                 0 => {}

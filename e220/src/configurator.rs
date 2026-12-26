@@ -13,8 +13,12 @@ const REPLY_MS: u64 = 1000;
 const SETTLE_MS: u64 = 30;
 /// The modem needs a moment after writing.
 const WRITTEN_MS: u64 = 300;
-/// Registers 0x09 and 0x0A of two new dongles (`setup/strict.rb`).
+/// Registers 0x09 and 0x0A of two new dongles.
 const STRICT_OFF: [u8; 2] = [0x14, 0x0D];
+/// Registers of the encryption key. They can only be written.
+const KEY: u8 = 0x06;
+/// First of the 16 registers for a number or name of one's own.
+const TAG: u8 = 0xE0;
 
 /// Version register of the E220-900T22S(JP) with firmware 2.0. The 22L has 0x28
 /// and other power settings.
@@ -101,14 +105,62 @@ impl<T: Transport, C: FnMut() -> u64> Configurator<T, C> {
         Ok(Module { version, main, strict: [flags, carrier_sense] })
     }
 
+    /// Like `read`, but only for the model whose registers we know.
+    fn read_known(&mut self) -> Result<Module, SetupError<T::Error>> {
+        let module = self.read()?;
+        if module.version != VERSION_22S {
+            return Err(SetupError::Version(module.version));
+        }
+        Ok(module)
+    }
+
+    /// Sets the encryption key. Modems only hear others with the same one; 0 is
+    /// how they are delivered. It can't be read back: success only means that
+    /// the modem accepted the command. Not tried on hardware yet.
+    pub fn write_key(&mut self, key: u16) -> Result<(), SetupError<T::Error>> {
+        self.read_known()?;
+        self.command(0xC0, KEY, &key.to_be_bytes())?;
+        self.pause(WRITTEN_MS)
+    }
+
+    /// The 16 bytes for one's own use, such as a name. The modem ignores them.
+    pub fn read_tag(&mut self) -> Result<[u8; 16], SetupError<T::Error>> {
+        match self.command(0xC1, TAG, &[0; 16]) {
+            // Perhaps not all at once, as with 0x09 and 0x0A.
+            Err(SetupError::Refused { .. }) => {
+                let mut tag = [0; 16];
+                for (register, value) in (TAG..).zip(&mut tag) {
+                    [*value] = self.command(0xC1, register, &[0])?;
+                }
+                Ok(tag)
+            }
+            other => other,
+        }
+    }
+
+    /// Writes the bytes that differ, one at a time, and checks them. Not tried
+    /// on hardware yet.
+    pub fn write_tag(&mut self, tag: &[u8; 16]) -> Result<(), SetupError<T::Error>> {
+        self.read_known()?;
+        let old = self.read_tag()?;
+        for (register, (new, old)) in (TAG..).zip(tag.iter().zip(old)) {
+            if *new != old {
+                self.command(0xC0, register, &[*new])?;
+                self.pause(WRITTEN_MS)?;
+            }
+        }
+        let now = self.read_tag()?;
+        match (TAG..).zip(tag.iter().zip(now)).find(|(_, (new, now))| *new != now) {
+            Some((register, _)) => Err(SetupError::NotWritten { register }),
+            None => Ok(()),
+        }
+    }
+
     /// Writes the settings that differ, and checks them. Refuses settings that
     /// must not be used, and other models. The encryption key stays as it is.
     pub fn write(&mut self, config: &Config) -> Result<(), SetupError<T::Error>> {
         config.check().map_err(SetupError::Config)?;
-        let old = self.read()?;
-        if old.version != VERSION_22S {
-            return Err(SetupError::Version(old.version));
-        }
+        let old = self.read_known()?;
         let main = config.registers();
         if old.main != main {
             self.command(0xC0, 0, &main)?;
@@ -135,7 +187,7 @@ impl<T: Transport, C: FnMut() -> u64> Configurator<T, C> {
     }
 
     /// One register at a time: the modem refuses both at once. In this order,
-    /// as tried with `setup/strict.rb`.
+    /// as tried on hardware (exp/08).
     fn write_strict(&mut self, values: [u8; 2]) -> Result<(), SetupError<T::Error>> {
         for (register, value) in (9..).zip(values) {
             self.command(0xC0, register, &[value])?;
@@ -181,7 +233,8 @@ impl<T: Transport, C: FnMut() -> u64> Configurator<T, C> {
             if let Some(reply) = parse_reply(&got, register) {
                 return Ok(reply);
             }
-            if got.windows(3).any(|w| w == [0xFF; 3]) {
+            // Alone or after a size. Later on, it may be what a register holds.
+            if got.starts_with(&[0xFF; 3]) || got.get(1..4) == Some(&[0xFF; 3]) {
                 return Err(SetupError::Refused { register });
             }
         }

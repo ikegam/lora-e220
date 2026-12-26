@@ -18,6 +18,7 @@ libc = { version = "0.2", optional = true }
 
 [[bin]]
 name = "e220"
+path = "src/bin/e220/main.rs"
 required-features = ["linux"]
 
 [dependencies]

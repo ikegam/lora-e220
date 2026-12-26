@@ -67,20 +67,30 @@ fn header(kind: MessageType, code: MessageClass, mid: u16) -> Packet {
     p
 }
 
+/// A request for `path`: GET, or POST with a plain text.
+pub fn request(path: &str, text: Option<&str>, mid: u16) -> Vec<u8> {
+    let method = if text.is_some() { RequestType::Post } else { RequestType::Get };
+    let mut p = header(MessageType::Confirmable, MessageClass::Request(method), mid);
+    for part in path.split('/').filter(|s| !s.is_empty()) {
+        p.add_option(CoapOption::UriPath, part.as_bytes().to_vec());
+    }
+    if let Some(text) = text {
+        p.add_option(CoapOption::ContentFormat, Vec::new());
+        p.payload.extend(text.as_bytes());
+    }
+    p.to_bytes().unwrap_or_default()
+}
+
 impl Post {
     /// The request for it. No token: we have one exchange at a time, and the
     /// answer comes with the acknowledgement (RFC 7252, 5.3.1).
     pub fn request(&self, mid: u16) -> Vec<u8> {
+        let Some(id) = self.id else { return request("msg", Some(&self.text), mid) };
         let mut p = header(MessageType::Confirmable, MessageClass::Request(RequestType::Post), mid);
         p.add_option(CoapOption::UriPath, b"msg".to_vec());
-        match self.id {
-            Some(id) => {
-                p.add_option(CoapOption::ContentFormat, [BINARY].to_vec());
-                p.payload.extend(id.to_be_bytes());
-                p.payload.extend(self.written.to_be_bytes());
-            }
-            None => p.add_option(CoapOption::ContentFormat, Vec::new()),
-        }
+        p.add_option(CoapOption::ContentFormat, [BINARY].to_vec());
+        p.payload.extend(id.to_be_bytes());
+        p.payload.extend(self.written.to_be_bytes());
         p.payload.extend(self.text.as_bytes());
         p.to_bytes().unwrap_or_default()
     }
@@ -194,6 +204,14 @@ pub enum Answer {
     NotNow,
 }
 
+/// The answer to one of our requests.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    /// Class and detail: (2, 5) is 2.05. None if it was a reset.
+    pub code: Option<(u8, u8)>,
+    pub payload: Vec<u8>,
+}
+
 /// A confirmable request, sent until answered. One at a time.
 #[derive(Debug, Clone)]
 pub struct Exchange {
@@ -208,8 +226,13 @@ pub struct Exchange {
 impl Exchange {
     /// `random` spreads the repeats of two sides that would otherwise collide.
     pub fn new(post: &Post, mid: u16, random: u32) -> Self {
+        Self::with_packet(post.request(mid), mid, random)
+    }
+
+    /// For any request, such as from [`request`]. `mid` is the one in it.
+    pub fn with_packet(packet: Vec<u8>, mid: u16, random: u32) -> Self {
         let timeout = ACK_TIMEOUT_MS + random as u64 % (ACK_TIMEOUT_MS / 2);
-        Self { mid, packet: post.request(mid), tries: 0, timeout, next: 0 }
+        Self { mid, packet, tries: 0, timeout, next: 0 }
     }
 
     pub fn packet(&self) -> &[u8] {
@@ -241,21 +264,28 @@ impl Exchange {
         self.next = next;
     }
 
-    /// Reads the answer, if `data` is one to this.
-    pub fn answer(&self, data: &[u8]) -> Option<Answer> {
+    /// Reads the answer, if `data` is one to this. An empty acknowledgement
+    /// only says that the answer comes later.
+    pub fn reply(&self, data: &[u8]) -> Option<Reply> {
         let p = Packet::from_bytes(data).ok().filter(|p| p.header.get_version() == 1)?;
         if p.header.message_id != self.mid || self.tries == 0 {
             return None;
         }
-        match (p.header.get_type(), p.header.code) {
-            (MessageType::Reset, _) => Some(Answer::NotNow),
-            (MessageType::Acknowledgement, MessageClass::Response(_)) => Some(match data[1] >> 5 {
-                2 => Answer::Taken,
-                4 => Answer::Refused,
-                _ => Answer::NotNow,
-            }),
-            _ => None,
-        }
+        let code = match (p.header.get_type(), p.header.code) {
+            (MessageType::Reset, _) => None,
+            (MessageType::Acknowledgement, MessageClass::Response(_)) => Some((data[1] >> 5, data[1] & 31)),
+            _ => return None,
+        };
+        Some(Reply { code, payload: p.payload })
+    }
+
+    /// Like `reply`, for a message: what became of it.
+    pub fn answer(&self, data: &[u8]) -> Option<Answer> {
+        Some(match self.reply(data)?.code {
+            Some((2, _)) => Answer::Taken,
+            Some((4, _)) => Answer::Refused,
+            _ => Answer::NotNow,
+        })
     }
 }
 
@@ -401,6 +431,20 @@ mod tests {
         assert_eq!(e.answer(&[0x70, 0, 0xAB, 0xCD]), Some(Answer::NotNow));
         assert_eq!(e.answer(&[0x60, 0, 0xAB, 0xCD]), None); // the answer comes later
         assert_eq!(e.answer(&request), None);
+    }
+
+    #[test]
+    fn requests_and_replies_of_any_kind() {
+        let mut s = Server::default();
+        let packet = request(".well-known/core", None, 9);
+        assert_eq!(packet, b"\x40\x01\x00\x09\xBB.well-known\x04core");
+        let mut e = Exchange::with_packet(packet.clone(), 9, 0);
+        e.sent(0);
+        let reply = handle(&mut s, 0, &packet).0.unwrap();
+        assert_eq!(e.reply(&reply), Some(Reply { code: Some((2, 5)), payload: RESOURCES.into() }));
+        assert_eq!(e.reply(&[0x70, 0, 0, 9]), Some(Reply { code: None, payload: vec![] }));
+        let (_, got) = handle(&mut s, 0, &request("/msg", Some("公園"), 10));
+        assert_eq!(got, Some(Post { id: None, written: 0, text: "公園".into() }));
     }
 
     /// The longest fits into one radio packet: 197 - 7 - 28 bytes.

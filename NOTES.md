@@ -46,6 +46,7 @@
 - `configure.py PORT 番号 [REG0] [CH]` 実験用設定を書き込む (設定モード)
 - `link_test.py PORT_A 番号A PORT_B 番号B [回数] [バイト数]` 双方向の通信テスト (通常モード)
 - `interference.py jam|offset 送信PORT 受信PORT 受信番号 [じゃま役PORT]` 混信とチャンネルずらし (通常モード)
+- `overlap.py 送信PORT 受信PORT 受信番号 じゃま役PORT` 電波が本当に重なるタイミングを探す (通常モード)
 - `probe_lines.py` DTR/RTSの配線確認 (設定モード)
 - `scan_all.py`, `wait_config.py` 最初のバックアップに使ったもの
 

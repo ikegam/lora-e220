@@ -1,0 +1,119 @@
+//! Serial port on Linux.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crate::config::Baud;
+use crate::transport::Transport;
+
+/// Bytes the kernel can't take at once must follow within this time.
+const WRITE_TIMEOUT: Duration = Duration::from_millis(500);
+
+pub struct SerialPort {
+    file: File,
+}
+
+fn check(result: libc::c_int) -> io::Result<libc::c_int> {
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(result)
+}
+
+impl SerialPort {
+    /// Opens a port, raw 8N1, and drops what it had received. Nobody else can
+    /// open it from then on. Someone who already has it open keeps it, and
+    /// would take away part of the data.
+    pub fn open(path: impl AsRef<Path>, baud: Baud) -> io::Result<Self> {
+        let file =
+            OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(path)?;
+        let fd = file.as_raw_fd();
+        let speed = match baud {
+            Baud::B1200 => libc::B1200,
+            Baud::B2400 => libc::B2400,
+            Baud::B4800 => libc::B4800,
+            Baud::B9600 => libc::B9600,
+            Baud::B19200 => libc::B19200,
+            Baud::B38400 => libc::B38400,
+            Baud::B57600 => libc::B57600,
+            Baud::B115200 => libc::B115200,
+        };
+        let port = Self { file };
+        // SAFETY: fd is open for all calls, and termios is plain data that
+        // tcgetattr fills in.
+        unsafe {
+            check(libc::ioctl(fd, libc::TIOCEXCL))?;
+            let mut t: libc::termios = std::mem::zeroed();
+            check(libc::tcgetattr(fd, &mut t))?;
+            libc::cfmakeraw(&mut t);
+            t.c_cflag &= !(libc::CSTOPB | libc::CRTSCTS);
+            t.c_cflag |= libc::CREAD | libc::CLOCAL;
+            t.c_cc[libc::VMIN] = 1;
+            t.c_cc[libc::VTIME] = 0;
+            check(libc::cfsetspeed(&mut t, speed))?;
+            check(libc::tcsetattr(fd, libc::TCSANOW, &t))?;
+            check(libc::tcflush(fd, libc::TCIFLUSH))?;
+        }
+        Ok(port)
+    }
+
+    /// Waits until everything written has left for the modem.
+    pub fn drain(&self) -> io::Result<()> {
+        // SAFETY: fd is open.
+        check(unsafe { libc::tcdrain(self.file.as_raw_fd()) }).map(|_| ())
+    }
+
+    fn poll(&self, events: libc::c_short, timeout: Duration) {
+        let mut p = libc::pollfd { fd: self.file.as_raw_fd(), events, revents: 0 };
+        let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+        // SAFETY: one valid pollfd. Errors show up in the next read or write.
+        unsafe { libc::poll(&mut p, 1, ms) };
+    }
+}
+
+impl Drop for SerialPort {
+    fn drop(&mut self) {
+        // SAFETY: fd is open. Lets others open the port even if someone else
+        // still has it open.
+        unsafe { libc::ioctl(self.file.as_raw_fd(), libc::TIOCNXCL) };
+    }
+}
+
+impl Transport for SerialPort {
+    type Error = io::Error;
+
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self.file.read(buf) {
+            Ok(0) if !buf.is_empty() => Err(io::Error::new(ErrorKind::UnexpectedEof, "port closed")),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(0),
+            other => other,
+        }
+    }
+
+    fn write(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        let end = Instant::now() + WRITE_TIMEOUT;
+        while !bytes.is_empty() {
+            match self.file.write(bytes) {
+                Ok(n) => bytes = &bytes[n..],
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                    let left = end.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return Err(io::Error::new(ErrorKind::TimedOut, "port doesn't take data"));
+                    }
+                    self.poll(libc::POLLOUT, left);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    fn wait(&mut self, ms: u32) {
+        self.poll(libc::POLLIN, Duration::from_millis(ms as u64));
+    }
+}

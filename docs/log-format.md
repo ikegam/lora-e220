@@ -20,7 +20,7 @@ unix_ms,time_synced,seq,result,rssi_tab5_dbm,rssi_home_dbm,rtt_ms,home_count
 | `unix_ms` | **pingを送った**時刻。返事が来た時刻ではない | 必須 |
 | `time_synced` | 時計を合わせてあれば `1`、まだなら `0` | 必須。`0` の行は使わない (`--offset` を指定したときは使う) |
 | `seq` | pingの連番 (0〜65535) | 必須 |
-| `result` | 返事が来たら `ok`、来なければ `lost` | 必須 |
+| `result` | 返事が来たら `ok`、来なければ `lost`。混雑のためモデムが送信をやめたら `busy` (`map.rb` は数えない) | 必須 |
 | `rssi_tab5_dbm` | 返事をTab5が受けた強さ | 列は必須。`lost` なら空 |
 | `rssi_home_dbm` | pingを家が受けた強さ (pongに入っている値) | 列は必須。`lost` か、値が「なし」なら空 |
 | `rtt_ms` | 送ってから返事が来るまで | 使わない |
@@ -58,6 +58,7 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 | `data` | それ以外のデータ、または壊れたパケット |
 | `text` / `text_again` | メッセージを初めて受けた / 同じものをもう一度受けた |
 | `text_sent` | メッセージをドングルに渡した。再送のたびに1行 |
+| `busy` | 混雑のため、モデムが返事やメッセージの送信をやめた |
 | `text_ok` / `text_lost` | 送ったメッセージが届いた / 再送しても届かなかった |
 | `start` / `stop` / `connect` / `disconnect` | 開始、終了、ドングルの接続、切断 |
 

@@ -5,10 +5,10 @@ require_relative 'lora_packet'
 
 class LoraChat
   TRIES = 4          # 最初の1回と再送3回
-  ACK_TIMEOUT = 3.5  # Tab5はpingの返事を待つ間 (最大2秒) ackを遅らせる
-  GAP = 0.6          # 相手と自分の送信が終わるのを待つ時間
+  ACK_TIMEOUT = 5.0  # SF9: 本文 約1.1秒 + ack 約0.5秒 + Tab5がpingの返事を待つ間 (最大2秒) と余裕
+  GAP = 0.8          # 相手と自分の送信が終わるのを待つ時間
   JITTER = 0.8       # 相手の送信と重なり続けないように、ばらつかせる幅
-  SLOT = 3.0         # pingからこの時間までに送れば、次のping (5秒後) に重ならない
+  SLOT = 2.8         # pingからこの時間までに送れば、次のping (5秒後) に重ならない (SF9)
   SILENT = 6.0       # これだけpingが聞こえなければ、待たずに送る
   REMEMBER = 8       # 重複の判定に使う、受信ずみメッセージの数
 

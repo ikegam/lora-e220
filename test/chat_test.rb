@@ -10,8 +10,8 @@ test('chat: 順番に、1つずつ送る') do
   c.say("a\n")
   c.say("b\n")
   same nil, c.next_message(0.5)
-  same LoraText.new(from: 1, to: 3, seq: 0xFFFF, text: 'a'), c.next_message(0.7)
-  same nil, c.next_message(0.8)
+  same LoraText.new(from: 1, to: 3, seq: 0xFFFF, text: 'a'), c.next_message(0.8)
+  same nil, c.next_message(0.9)
   same nil, c.ack(text_ack(5))
   same nil, c.ack(text_ack(0xFFFF, from: 4))
   same 'a', c.ack(text_ack(0xFFFF)).text

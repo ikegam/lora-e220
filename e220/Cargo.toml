@@ -1,0 +1,21 @@
+[package]
+name = "e220"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.83"
+license = "MIT"
+description = "Driver for the E220-900T22S(JP) LoRa modem, firmware 2.0: Linux and ESP-IDF from the same source"
+repository = "https://github.com/ikegam/lora-e220"
+readme = "README.md"
+
+[features]
+default = ["linux"]
+# Serial port and command line tool. Ignored on other systems.
+linux = ["dep:libc"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2", optional = true }
+
+[[bin]]
+name = "e220"
+required-features = ["linux"]

@@ -34,7 +34,7 @@ Dir.mktmpdir do |dir|
 
   master, slave = plug.call
   keys_in, keys = IO.pipe
-  pid = spawn('ruby', File.join(ROOT, 'home.rb'), port, '1', logs, in: keys_in, out:, err: out)
+  pid = spawn('ruby', File.join(ROOT, 'home.rb'), port, '1', logs, '--compat', in: keys_in, out:, err: out)
   keys_in.close
   begin
     test('home: pingにpongを返す') do
@@ -111,7 +111,7 @@ Dir.mktmpdir do |dir|
   test('home: 端末のバックグラウンドでも動く') do
     dongle, slave = PTY.open
     slave.binmode.raw!
-    script = "set -m; ruby #{ROOT}/home.rb #{slave.path} 1 #{dir} > #{dir}/out.txt 2>&1 & echo $! > #{dir}/pid; sleep 20"
+    script = "set -m; ruby #{ROOT}/home.rb #{slave.path} 1 #{dir} --compat > #{dir}/out.txt 2>&1 & echo $! > #{dir}/pid; sleep 20"
     _, _, shell = PTY.spawn('bash', '-c', script)
     begin
       wait_for { File.exist?("#{dir}/out.txt") && File.read("#{dir}/out.txt").include?('接続しました') }

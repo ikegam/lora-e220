@@ -59,6 +59,7 @@ module RangeLog
     skipped = { unsynced: 0, no_position: 0 }
     heard = home_rows.select { |r| r['event'] == 'ping' }.group_by { |r| int(r['seq']) }
     points = handheld.filter_map do |r|
+      next if r["result"] == "busy" # 混雑のため電波を出していない。不達ではない
       if r['time_synced'] != '1' && offset_s.nil?
         skipped[:unsynced] += 1
         next

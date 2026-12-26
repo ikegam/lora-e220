@@ -29,6 +29,8 @@ e220 status /dev/ttyUSB0
 - 通常モードではモデムの設定を読めない。既定 (115200bps、SF9/125kHz、CH0、Strict Mode) と違うなら `--baud --sf --bw --channel --packet --strict --carrier` で伝える
 - 同じポートを`home.rb`などが使っているときは、先に止める。両方が開くと、受信データを取り合う
 
+`net` は、IPv4を電波で運ぶネットワークインターフェースを作る。使い方は [exp/13](../exp/13-ip-over-lora.md)。
+
 ## ライブラリ
 ```rust
 use e220::{linux::SerialPort, protocol::{Decoder, Packet}, Config, Event, Modem, Target};

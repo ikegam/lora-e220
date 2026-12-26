@@ -1,16 +1,18 @@
 //! Command line tool for the modem on a Linux serial port.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error as StdError;
 use std::hash::{BuildHasher, RandomState};
+use std::os::fd::AsRawFd;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use e220::linux::SerialPort;
+use e220::ip::{self, Assembler, Filter, Piece, Repeats};
+use e220::linux::{wait_any, SerialPort, Tun};
 use e220::protocol::{Decoder, Kind, Packet, Rx, Text, TEXT_MAX};
 use e220::{
-    Bandwidth, Baud, Config, Configurator, Event, MayLosePacket, Modem, Module, PacketSize, Power, Rate, Status,
-    Strict, Target, WorPeriod,
+    Bandwidth, Baud, Config, Configurator, Error, Event, Frame, MayLosePacket, Modem, Module, PacketSize, Power, Rate,
+    Status, Strict, Target, WorPeriod, GAP_MS,
 };
 
 const USAGE: &str = "\
@@ -33,6 +35,9 @@ Normal mode (both ON). The options must say what the modem is set to:
                                           if the channel was busy
   send PORT --from N --to N --text TEXT   text message, repeated until confirmed
   ping PORT --from N --to N [--count 4]   range test ping to a home.rb
+  net PORT --address N [--net 10.220.0] [--name lora0] [--ports 5000,...] [--verbose on]
+                                          carry IP between lora0 and the radio;
+                                          only ping and the given ports pass
   status PORT                             noise and status; a packet arriving
                                           at that moment is lost
 ";
@@ -275,6 +280,117 @@ impl Radio {
     }
 }
 
+/// Longest IP packet: three radio packets.
+const PIECES: usize = 3;
+
+/// Carries IP packets between a network interface and the radio, until stopped.
+fn net(port: &str, args: &mut Args) -> Result<()> {
+    let me: u8 = args.needed("address")?;
+    if matches!(me, 0 | 255) {
+        return Err("--address must be 1 to 254".into());
+    }
+    let three = |v: &str| v.split('.').map(|n| n.parse().ok()).collect::<Option<Vec<u8>>>()?.try_into().ok();
+    let [a, b, c]: [u8; 3] = args.value("net", three)?.unwrap_or([10, 220, 0]);
+    let name = args.text("name").unwrap_or("lora0".into());
+    let list = |v: &str| v.split(',').map(|n| n.parse().ok()).collect::<Option<Vec<u16>>>();
+    let filter = Filter { net: [a, b, c], me, ports: args.value("ports", list)?.unwrap_or(vec![5000]) };
+    let verbose = args.switch("verbose")?.unwrap_or(false);
+    let mut config = Config::range_test(me as u16);
+    args.radio(&mut config)?;
+    args.finish()?;
+
+    let max = config.max_payload(config.channel);
+    let mtu = PIECES * (max - ip::OVERHEAD);
+    let mut modem = Modem::new(SerialPort::open(port, config.baud)?, config)?;
+    let mut tun = Tun::open(&name).map_err(|e| {
+        format!(
+            "{name}: {e}\nTo make the interface once, as administrator:\n  \
+             ip tuntap add {name} mode tun user $USER\n  ip addr add {a}.{b}.{c}.{me}/24 dev {name}\n  \
+             ip link set {name} mtu {mtu} txqueuelen 5 up"
+        )
+    })?;
+    println!("{name}: {a}.{b}.{c}.{me}, packets up to {mtu} bytes, ports {:?}", filter.ports);
+
+    let fds = [modem.transport().as_raw_fd(), tun.as_raw_fd()];
+    // A packet that has begun should arrive without us talking over it.
+    let hold = config.rate.airtime_us(max) as u64 / 1000 + 200;
+    // After a packet, time for a short answer: we can't hear one begin.
+    let turn = config.rate.airtime_us(90) as u64 / 1000 + 250;
+    let mut repeats = Repeats::new(3 * hold);
+    let now = clock();
+    let (mut assembler, mut pieces, mut id) = (Assembler::default(), VecDeque::new(), random() as u8);
+    let (mut send_at, mut busy_until) = (0, 0);
+    let mut buf = [0; 2048];
+    loop {
+        let t = now();
+        while let Some(e) = modem.poll(t)? {
+            if verbose {
+                println!("{t:7} {e:02x?}");
+            }
+            let Event::Received { item: Frame::Packet(p), .. } = e else { continue };
+            busy_until = t + 100;
+            match assembler.feed(&p.data) {
+                Piece::More => send_at = t + hold,
+                Piece::Done { from, packet } => {
+                    // The other side may be about to send, too.
+                    send_at = t + GAP_MS;
+                    let pass = filter.incoming(from, &packet);
+                    println!(
+                        "{} {} bytes, {}",
+                        if pass { format!("<- {from}") } else { "dropped".into() },
+                        packet.len(),
+                        level(p.rssi)
+                    );
+                    if pass {
+                        tun.write(&packet)?;
+                    }
+                }
+                Piece::Other | Piece::Useless => {}
+            }
+        }
+        // One at a time: what waits stays in the interface's short queue.
+        while pieces.is_empty() {
+            let Some(n) = tun.read(&mut buf)? else { break };
+            let Some(to) = filter.outgoing(&buf[..n]) else { continue };
+            if repeats.check(t, &buf[..n]) {
+                continue;
+            }
+            id = id.wrapping_add(1);
+            match ip::split(&buf[..n], me, id, max) {
+                Some(p) => {
+                    println!("-> {to} {n} bytes in {}", p.len());
+                    pieces.extend(p.into_iter().map(|p| (to, p)));
+                }
+                None => println!("too long: {n} bytes"),
+            }
+        }
+        if let Some((to, piece)) = pieces.front().filter(|_| t >= send_at) {
+            let target = Target::Address { address: *to as u16, channel: config.channel };
+            match modem.send(t, target, piece) {
+                Ok(us) => {
+                    if verbose {
+                        println!("{t:7} sent {} bytes, {} ms on air", piece.len(), us / 1000);
+                    }
+                    pieces.pop_front();
+                    if pieces.is_empty() {
+                        send_at = t + us as u64 / 1000 + turn + random() as u64 % 200;
+                    }
+                    continue;
+                }
+                Err(Error::Busy { until_ms }) => send_at = until_ms.max(t + 1),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        // While something comes in, short enough to notice the pause after it.
+        let receiving = if t < busy_until { 20 } else { 1000 };
+        if pieces.is_empty() {
+            wait_any(&fds, receiving);
+        } else {
+            wait_any(&fds[..1], (send_at.saturating_sub(t) as u32).clamp(1, receiving));
+        }
+    }
+}
+
 fn level(rssi: Option<i16>) -> String {
     rssi.map_or("RSSI ?".into(), |r| format!("{r} dBm"))
 }
@@ -439,6 +555,7 @@ fn run() -> Result<()> {
         }
         "config" => configure(&port, &mut args),
         "listen" => listen(&port, &mut args),
+        "net" => net(&port, &mut args),
         "send" => send(&port, &mut args),
         "ping" => ping(&port, &mut args),
         "status" => status(&port, &mut args),

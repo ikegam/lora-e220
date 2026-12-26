@@ -21,6 +21,9 @@ const PROCESSING_US: u64 = 38_000;
 const HEARD_MS: u64 = 150;
 /// Pause the modem keeps after each packet.
 const REST_US: u64 = 50_000;
+/// Added to be clearly past the end of a packet. Bytes that arrive just then
+/// are cut: the modem sends the part it has got (measure/back_to_back.rb).
+const MARGIN_US: u64 = 30_000;
 /// A status reply takes a few ms. In Strict Mode, the modem may be waiting for
 /// a free channel first (exp/08), which adds that time.
 const REPLY_MS: u64 = 300;
@@ -399,7 +402,7 @@ impl<T: Transport, F: Framer> Modem<T, F> {
         let airtime = self.config.rate.airtime_us(payload.len());
         let uart = bytes.len() as u64 * 10_000_000 / self.config.baud.bps() as u64;
         let rest = if self.config.is_upper_band(channel) { 10 * airtime as u64 } else { REST_US };
-        self.free_at = now_ms + (uart + PROCESSING_US + airtime as u64 + rest).div_ceil(1000);
+        self.free_at = now_ms + (uart + PROCESSING_US + airtime as u64 + rest + MARGIN_US).div_ceil(1000);
         Ok(airtime)
     }
 
@@ -604,7 +607,7 @@ mod tests {
         let us = m.send(1000, ONE, b"hi").unwrap();
         assert_eq!(m.port.written, [b"\0\x01\0hi"]);
         let Err(Error::Busy { until_ms }) = m.send(1001, ONE, b"x") else { panic!() };
-        assert_eq!(until_ms, 1000 + (us as u64 + 88_000 + 435).div_ceil(1000));
+        assert_eq!(until_ms, 1000 + (us as u64 + 118_000 + 435).div_ceil(1000));
         assert!(m.send(until_ms, ONE, b"x").is_ok());
         // What didn't go out needs no pause.
         let mut m = modem(Config::new(3));

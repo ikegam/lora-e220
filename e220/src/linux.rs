@@ -1,11 +1,12 @@
-//! Serial port on Linux.
+//! Serial port and TUN network interface on Linux.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use std::vec::Vec;
 
 use crate::config::Baud;
 use crate::transport::Transport;
@@ -81,6 +82,62 @@ impl Drop for SerialPort {
         // still has it open.
         unsafe { libc::ioctl(self.file.as_raw_fd(), libc::TIOCNXCL) };
     }
+}
+
+impl AsRawFd for SerialPort {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
+/// Network interface whose packets this program carries.
+pub struct Tun {
+    file: File,
+}
+
+impl Tun {
+    /// Attaches to the interface. Creating it takes administrator rights, but
+    /// not attaching to one made for this user (`ip tuntap add ... user NAME`).
+    pub fn open(name: &str) -> io::Result<Self> {
+        // SAFETY: ifreq is plain data.
+        let mut request: libc::ifreq = unsafe { std::mem::zeroed() };
+        if name.is_empty() || name.len() >= request.ifr_name.len() {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "bad interface name"));
+        }
+        for (to, from) in request.ifr_name.iter_mut().zip(name.bytes()) {
+            *to = from as libc::c_char;
+        }
+        request.ifr_ifru.ifru_flags = (libc::IFF_TUN | libc::IFF_NO_PI) as libc::c_short;
+        let file = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open("/dev/net/tun")?;
+        // SAFETY: fd is open, and the request lives through the call.
+        check(unsafe { libc::ioctl(file.as_raw_fd(), libc::TUNSETIFF as _, &mut request) })?;
+        Ok(Self { file })
+    }
+
+    /// The next packet from the computer, if there is one.
+    pub fn read(&mut self, buf: &mut [u8]) -> io::Result<Option<usize>> {
+        match self.file.read(buf) {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => Ok(None),
+            other => other.map(Some),
+        }
+    }
+
+    pub fn write(&mut self, packet: &[u8]) -> io::Result<()> {
+        self.file.write(packet).map(|_| ())
+    }
+}
+
+impl AsRawFd for Tun {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
+/// Waits until one of them has something to read, at most `ms`.
+pub fn wait_any(fds: &[RawFd], ms: u32) {
+    let mut p: Vec<_> = fds.iter().map(|&fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 }).collect();
+    // SAFETY: the pointer and length describe `p`.
+    unsafe { libc::poll(p.as_mut_ptr(), p.len() as _, ms.min(i32::MAX as u32) as i32) };
 }
 
 impl Transport for SerialPort {

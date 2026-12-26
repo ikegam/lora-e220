@@ -6,6 +6,7 @@
 //!
 //! - [`Modem`] sends and receives in normal mode.
 //! - [`Configurator`] reads and writes the settings in configuration mode.
+//! - [`ip`] carries IPv4 packets, for a network interface.
 //! - [`protocol`] has the packets of the range test and text messages.
 //!
 //! Where a comment names `exp/NN`, the behaviour was measured on hardware and
@@ -18,6 +19,7 @@ extern crate std;
 mod config;
 mod configurator;
 mod framing;
+pub mod ip;
 #[cfg(all(feature = "linux", target_os = "linux"))]
 pub mod linux;
 mod modem;

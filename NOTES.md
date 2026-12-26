@@ -61,6 +61,7 @@
 - `configure.rb PORT 番号 [REG0] [CH]` 1台に番号と設定を書く。同じくStrict Modeでは使えない
 - `radio_config.rb` SF、出力、WORの周期だけを変える
 - `strict.rb PORT on|off` Strict Modeの切り替え。[08](exp/08-strict-mode.md) の注意を読むこと
+- `install_lora0.rb PORT 番号` ドングルを `lora0` (IP 10.220.0.番号) として常設する。DIPはON・ONのまま、管理者で実行 ([13](exp/13-ip-over-lora.md))
 - `probe_lines.rb` DTR/RTSの配線確認 ([00](exp/00-mode-control.md))
 - `scan_all.rb`、`wait_config.rb` 最初の設定のバックアップに使ったもの
 
@@ -71,6 +72,7 @@
 - `many_to_one.rb`、`relay.rb` 多対1と中継 ([04](exp/04-many-to-one.md)、[05](exp/05-relay.md))
 - `airtime.rb`、`broadcast_burst.rb` 送信時間の内訳、一斉送信と連続送信 ([07](exp/07-airtime-steps.md))
 - `strict_test.rb`、`carrier_sense.rb`、`strict_matrix.rb` Strict Mode、空き確認、全組み合わせの確認 ([08](exp/08-strict-mode.md))
+- `back_to_back.rb` 続けて送るとき、次をいつ書き込めるか ([13](exp/13-ip-over-lora.md))
 - `bench.rb PORT 相手 [回数] [長さ...]` Tab5との速さ ([09](exp/09-throughput.md))
 - `wor.rb`、`sf_overlap.rb` 省電力受信と、違うSFの混信 ([10](exp/10-wor.md)、[11](exp/11-sf-overlap.md))
 

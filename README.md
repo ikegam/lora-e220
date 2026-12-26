@@ -2,7 +2,7 @@
 
 冬休みプロジェクト。LoRaの特性を実測で知る。
 
-![3台目と4台目をUSBハブに挿したところ](photos/front-1.jpg)
+![箱に並べた4台のLoRa USBドングル](photos/top.jpg)
 
 - 機材、DIPスイッチ、設定、プログラムの使い方: [NOTES.md](NOTES.md)
 - 元の設定のバックアップ: `backup/`、基板の写真: `photos/`

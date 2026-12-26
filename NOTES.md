@@ -54,5 +54,10 @@
 - 正誤表: https://dragon-torch.tech/wp-content/uploads/2026/04/E220-900T22SJPR2_E220-900T22LJP_Datasheet-Firmware-ver.2.0-Rev.1.0.2-Errata.pdf
 
 ## 基板
+![表: スイッチ1=M0、2=M1](photos/front-2.jpg)
+![裏: CH340Cとはんだジャンパ J2/J3](photos/back-2.jpg)
+
+ほかの写真: [表 (2台)](photos/front-1.jpg)、[裏 (2台)](photos/back-1.jpg)
+
 - 製品: FLINT USB-E220-900T22S R3。USBチップはCH340C。https://flint.works/p/flint-lora-usb/
 - はんだジャンパ (どちらもオープンのまま使う): J3 RTS(LoRa) = PCからLoRaの電源をON/OFF、J2 CTS(AUX) = PCからBusy状態を読む。M0/M1の制御用ではない

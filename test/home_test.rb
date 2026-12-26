@@ -111,7 +111,8 @@ Dir.mktmpdir do |dir|
   test('home: 端末のバックグラウンドでも動く') do
     dongle, slave = PTY.open
     slave.binmode.raw!
-    script = "set -m; ruby #{ROOT}/home.rb #{slave.path} 1 #{dir} --compat > #{dir}/out.txt 2>&1 & echo $! > #{dir}/pid; sleep 20"
+    File.symlink(slave.path, "#{dir}/port") # 残ったとき、ほかの端末に再利用された /dev/pts/N を開かせない
+    script = "set -m; ruby #{ROOT}/home.rb #{dir}/port 1 #{dir} --compat > #{dir}/out.txt 2>&1 & echo $! > #{dir}/pid; sleep 20"
     _, _, shell = PTY.spawn('bash', '-c', script)
     begin
       wait_for { File.exist?("#{dir}/out.txt") && File.read("#{dir}/out.txt").include?('接続しました') }

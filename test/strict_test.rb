@@ -27,8 +27,10 @@ Dir.mktmpdir do |dir|
   master, slave = PTY.open
   slave.binmode.raw!
   master.binmode
+  port = File.join(dir, 'port')
+  File.symlink(slave.path, port) # 残ったとき、ほかの端末に再利用された /dev/pts/N を開かせない
   keys_in, keys = IO.pipe
-  pid = spawn('ruby', File.join(ROOT, 'home.rb'), slave.path, '1', dir, in: keys_in, out: File::NULL)
+  pid = spawn('ruby', File.join(ROOT, 'home.rb'), port, '1', dir, in: keys_in, out: File::NULL)
   begin
     test('strict: home.rbがpongを返し、あとで混雑を確かめて記録する') do
       sleep 0.7

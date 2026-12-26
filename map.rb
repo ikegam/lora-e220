@@ -10,6 +10,7 @@ opt = { radius: 500.0, log_dir: File.join(__dir__, 'logs') }
 parser = OptionParser.new do |o|
   o.banner = '使い方: ruby map.rb GPX HANDHELD_CSV [HOME_CSV] [オプション]'
   o.on('--home LAT,LON', '家の位置。省略すると logs/home.txt、なければGPXの最初の点') { |v| opt[:home] = v }
+  o.on('--max-gap SEC', Float, 'GPXの点がこの秒数より空いたら位置を推定しない (標準 30)') { |v| opt[:max_gap] = v }
   o.on('--offset SEC', Float, '持ち歩き側の時刻に足す秒数') { |v| opt[:offset] = v }
   o.on('--public', '共有用。家の周辺と時刻を除く (家の位置の指定が必要)') { opt[:public] = true }
   o.on('--radius M', Float, '共有用で家から必ず除く半径 (標準 500)') { |v| opt[:radius] = v }
@@ -50,7 +51,8 @@ abort '--radius は100以上にしてください' if opt[:radius] < 100
 warn '家の位置の指定がないので、GPXの最初の点を家とします' unless home_text
 home = home_text ? parse_home(home_text) : [fixes[0].lat, fixes[0].lon]
 
-points, skipped = RangeLog.join(fixes, handheld, home_rows, offset_s: opt[:offset])
+points, skipped = RangeLog.join(fixes, handheld, home_rows, offset_s: opt[:offset],
+                                max_gap_ms: ((opt[:max_gap] || RangeLog::MAX_GAP_MS / 1000) * 1000).round)
 warn "使わなかった行: 時計合わせ前 #{skipped[:unsynced]}、位置不明 #{skipped[:no_position]}"
 
 if opt[:public]

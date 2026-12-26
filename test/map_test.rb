@@ -29,6 +29,7 @@ test('位置の補間と、30秒を超える空き') do
   near 2.2, lon, 1e-9
   same [1.0, 2.0], RangeLog.locate(fixes, 0)
   same [5.0, 5.0], RangeLog.locate(fixes, 60_001)
+  ok RangeLog.locate(fixes, 40_000, max_gap_ms: 90_000), '--max-gapが効いていない'
   [-1, 40_000, 60_002].each { |ms| same nil, RangeLog.locate(fixes, ms) }
 end
 

@@ -42,20 +42,20 @@ module RangeLog
   def int(text) = Integer(text || '', 10, exception: false)
 
   # 時刻 ms の位置。前後の点の間を直線で補間する。わからなければ nil
-  def locate(fixes, ms)
+  def locate(fixes, ms, max_gap_ms: MAX_GAP_MS)
     i = fixes.bsearch_index { |f| f.ms >= ms } or return
     b = fixes[i]
     return [b.lat, b.lon] if b.ms == ms
     return if i.zero?
     a = fixes[i - 1]
-    return if b.ms - a.ms > MAX_GAP_MS
+    return if b.ms - a.ms > max_gap_ms
     k = (ms - a.ms).fdiv(b.ms - a.ms)
     [a.lat + (b.lat - a.lat) * k, a.lon + (b.lon - a.lon) * k]
   end
 
   # 戻り値: [Pointの配列, 使わなかった行数 {unsynced:, no_position:}]
   # offset_s は持ち歩き側の時刻に足す秒数。指定したら、時計合わせ前の行も使う
-  def join(fixes, handheld, home_rows = [], offset_s: nil)
+  def join(fixes, handheld, home_rows = [], offset_s: nil, max_gap_ms: MAX_GAP_MS)
     skipped = { unsynced: 0, no_position: 0 }
     heard = home_rows.select { |r| r['event'] == 'ping' }.group_by { |r| int(r['seq']) }
     points = handheld.filter_map do |r|
@@ -65,7 +65,7 @@ module RangeLog
         next
       end
       ms = int(r['unix_ms']) + ((offset_s || 0) * 1000).round
-      lat, lon = locate(fixes, ms)
+      lat, lon = locate(fixes, ms, max_gap_ms:)
       unless lat
         skipped[:no_position] += 1
         next

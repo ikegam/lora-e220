@@ -1,0 +1,16 @@
+# Names for the stations, told only to this PC and its LAN, never sent over LoRa.
+[Unit]
+Description=Names of the LoRa stations (*-lora.local)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/bin/bash -c '\
+  avahi-publish -a -R lager-lora.local 10.220.0.1 & \
+  avahi-publish -a -R session-lora.local 10.220.0.2 & \
+  avahi-publish -a -R tab5-lora.local 10.220.0.3 & \
+  wait -n; exit 1'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

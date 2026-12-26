@@ -88,6 +88,14 @@ systemctl --user daemon-reload
 systemctl --user enable --now lora0
 ```
 
+### 名前
+mDNSはLoRaに流さない (全員に聞いて全員が答えるので、1kbpsでは重い)。代わりに、`avahi-publish` で各PCに名前を登録する。電波は使わない。`ping -i 3 tab5-lora.local` のように使える。台数や名前が違うときは `lora-names.service` を直す。
+```sh
+install -Dm644 lora-names.service ~/.config/systemd/user/lora-names.service
+systemctl --user daemon-reload
+systemctl --user enable --now lora-names
+```
+
 元に戻す:
 ```sh
 systemctl --user disable --now lora0

@@ -43,14 +43,15 @@
 - 受信中に環境ノイズ (`C0 C1 C2 C3`) を問い合わせると、受信中のデータが失われる
 
 ## スクリプト
-実行: `uv run --no-project --with pyserial python <名前>`
-- `who.py` つながっているドングルの番号と設定を表示 (設定モード)
-- `configure.py PORT 番号 [REG0] [CH]` 実験用設定を書き込む (設定モード)
-- `link_test.py PORT_A 番号A PORT_B 番号B [回数] [バイト数]` 双方向の通信テスト (通常モード)
-- `interference.py jam|offset 送信PORT 受信PORT 受信番号 [じゃま役PORT]` 混信とチャンネルずらし (通常モード)
-- `overlap.py 送信PORT 受信PORT 受信番号 じゃま役PORT` 電波が本当に重なるタイミングを探す (通常モード)
-- `probe_lines.py` DTR/RTSの配線確認 (設定モード)
-- `scan_all.py`, `wait_config.py` 最初のバックアップに使ったもの
+実行: `ruby <名前>` (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)
+- `who.rb` つながっているドングルの番号と設定を表示 (設定モード)
+- `configure.rb PORT 番号 [REG0] [CH]` 実験用設定を書き込む (設定モード)
+- `link_test.rb PORT_A 番号A PORT_B 番号B [回数] [バイト数]` 双方向の通信テスト (通常モード)
+- `interference.rb jam|offset 送信PORT 受信PORT 受信番号 [じゃま役PORT]` 混信とチャンネルずらし (通常モード)
+- `overlap.rb 送信PORT 受信PORT 受信番号 じゃま役PORT` 電波が本当に重なるタイミングを探す (通常モード)
+- `probe_lines.rb` DTR/RTSの配線確認 (設定モード)
+- `scan_all.rb`, `wait_config.rb` 最初のバックアップに使ったもの
+- `lib/e220.rb` シリアル通信とE220の共通処理
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

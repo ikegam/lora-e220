@@ -45,6 +45,22 @@ unix_ms,time_synced,direction,text
 
 届かなかったメッセージも書く。圏外でも場所のメモとして使える。再送や重複では行を増やさない。
 
+### 速度測定の記録
+速度測定1回につき1行を、別のファイル `bench-NNNN.csv` に書く。番号は `lora-NNNN.csv` と同じ。最初の測定のときに作る。`map.rb` は読まない。
+```
+unix_ms,time_synced,result,size,sent,ok,bps_one_way,bps_total,rssi_tab5_dbm,rtt_ms,elapsed_ms
+1767225600000,1,done,197,6,6,521,1042,-92,3024,18144
+```
+| 列 | 内容 |
+|---|---|
+| `unix_ms`, `time_synced` | 最初のパケットを送った時刻 / 上の表と同じ |
+| `result` | 最後まで測ったら `done`、途中でやめたら `cancelled`、ドングルが外れたなどの失敗は `failed` |
+| `size` | 1個のバイト数 |
+| `sent`, `ok` | 結果の出た往復の数、戻った数。途中でやめた往復は数えない |
+| `bps_one_way`, `bps_total` | 片道と、両方向の合計。計算は [protocol.md](protocol.md#速度測定) |
+| `rssi_tab5_dbm`, `rtt_ms` | 戻ったパケットの強さと往復時間の中央値。なければ空 |
+| `elapsed_ms` | bpsの計算に使った時間 |
+
 ## 家側 (`home.rb` が `logs/home-YYYYMMDD.csv` に書く)
 ```
 unix_ms,event,from,seq,rssi_home_dbm,home_count
@@ -60,6 +76,7 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 | `text_sent` | メッセージをドングルに渡した。再送のたびに1行 |
 | `busy` | 混雑のため、モデムが返事やメッセージの送信をやめた |
 | `text_ok` / `text_lost` | 送ったメッセージが届いた / 再送しても届かなかった |
+| `bench` | 速度測定に答えた。1回につき、終わったときに1行。`seq` は受けたLBEとLBSの数、`rssi_home_dbm` はその中央値 |
 | `start` / `stop` / `connect` / `disconnect` | 開始、終了、ドングルの接続、切断 |
 
 メッセージの本文はこのCSVには書かず、`logs/messages-YYYYMMDD.tsv` (unix_ms、向き `in`/`out`/`lost`、相手、RSSI、本文) に残す。`text_sent` と `text_lost` の `from` は家のアドレス。

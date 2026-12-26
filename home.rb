@@ -2,12 +2,14 @@
 # 文字メッセージも受けて表示する。1行打ってEnterを押すと、最後に受信した相手に送る。
 # 使い方: ruby home.rb PORT HOME_ADDR [LOG_DIR] [--compat]
 # ドングルはStrict Mode (strict.rb PORT on 60) が前提。元の設定のドングルなら --compat を付ける。
+# Tab5の速度測定にも答える。測定中はメッセージを送らない。
 # 記録: logs/home-YYYYMMDD.csv (列は docs/log-format.md)。Ctrl-Cで終了。
 # 環境ノイズ (C0 C1 C2 C3) は問い合わせない。受信中のデータが失われるため。
 require 'fileutils'
 require_relative 'lib/lora_packet'
 require_relative 'lib/lora_chat'
 require_relative 'lib/strict_frame'
+require_relative 'lib/lora_bench'
 
 class Home
   CHANNEL = 0
@@ -22,6 +24,7 @@ class Home
     @count = 0
     @chat = LoraChat.new(address)
     @typed = Queue.new
+    @bench = LoraBench.new(address)
   end
 
   def run
@@ -46,15 +49,31 @@ class Home
       event('connect', '接続しました。pingを待っています')
       decoder = @strict ? StrictDecoder.new : LoraDecoder.new
       @check = nil
+      @bench.stop
       loop do
-        bytes = dongle.read(1, decoder.pending? ? QUIET : WAIT)
+        wait = [WAIT, @bench.wait(E220.now)].compact.min
+        bytes = dongle.read(1, decoder.pending? ? QUIET : wait)
         found = bytes.empty? ? decoder.idle : decoder.feed(bytes + dongle.read_now)
         found.each { |item, rssi| receive(dongle, item, rssi) }
         next if decoder.pending?
+        next if bench(dongle)
         chat(dongle)
         check_busy(dongle)
       end
     end
+  end
+
+  # 速度測定の間は true。メッセージも状態の問い合わせも、測定のパケットを失わせるので止める
+  def bench(dongle)
+    packet = @bench.next_packet(E220.now)
+    dongle.send_to(@bench.peer, CHANNEL, packet) if packet
+    log_bench(@bench.finished(E220.now))
+    @bench.active?
+  end
+
+  def log_bench(run)
+    return unless run
+    event('bench', "速度測定に答えました: #{run.from}から#{run.seq}個、#{run.sent}個を返送 #{run.rssi || '?'}dBm", run, run.rssi)
   end
 
   # 混雑で送信をやめたかどうか (状態レジスタ A1) を問い合わせる。受信中に聞くとデータが失われる
@@ -102,8 +121,10 @@ class Home
 
   def receive(dongle, item, rssi)
     return status(dongle, item) if item.is_a?(StrictStatus)
+    return if item.is_a?(String) && bench_data(dongle, item, rssi)
     return event('data', "ほかのデータ #{item.bytesize}バイト: #{E220.hex(item[0, 24])}") if item.is_a?(String)
     return other(item, rssi) unless item.to == @address
+    log_bench(@bench.stop) if item.from == @bench.peer # ふだんの通信に戻った
 
     case item.kind
     when :ping then ping(dongle, item, rssi)
@@ -116,6 +137,19 @@ class Home
       end
     else other(item, rssi)
     end
+  end
+
+  # 測定のパケットなら true。元の設定では、最後の1バイトがRSSI
+  def bench_data(dongle, item, rssi)
+    unless @strict
+      rssi = E220.dbm(item.getbyte(-1))
+      item = item[0...-1]
+    end
+    return false unless @bench.receive(item, rssi, E220.now, @chat.peer)
+    @check = nil
+    log_bench(@bench.replaced)
+    bench(dongle)
+    true
   end
 
   def other(item, rssi)

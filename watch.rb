@@ -34,6 +34,7 @@ on_home = lambda do |name, line|
   case event
   when 'ping' then add_ping[name, ms, seq.to_i, rssi&.then { |r| r.empty? ? nil : r.to_i }]
   when 'busy' then notes << [ms, '混雑のため送信をやめた', :yellow]
+  when 'bench' then notes << [ms, "速度測定に答えた (#{seq}個受信)", :cyan]
   when 'disconnect' then notes << [ms, '返事役のドングルが外れた', :red]
   when 'connect' then notes << [ms, '返事役のドングルにつながった', :dim]
   end

@@ -21,7 +21,8 @@ li{border-top:1px solid #8886;padding:8px 0}
 <ul id="log"></ul>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Ch340, Frames, ASK_STATUS, describe } from './lora.js';
+import { Dongle, FILTER, load } from './lora.js';
+const rust = load();
 const $ = id => document.getElementById(id);
 const lines = [];
 let port, count = 0;
@@ -40,32 +41,24 @@ function show(text) {
 }
 
 async function run(device) {
-  port = new Ch340(device);
+  port = new Dongle(device, await rust);
   await port.open();
-  state(`USBはつながりました (CH340 ver ${port.version.toString(16)})。モデムを確認中…`);
-  const frames = new Frames();
-  let answered = false;
-  const timer = setTimeout(() => { if (!answered) state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true); }, 2000);
-  await port.send(ASK_STATUS);
-  try { await navigator.wakeLock?.request('screen'); } catch { /* only keeps the screen on */ }
-  try {
-    for (;;) {
-      for (const f of frames.push(await port.receive(), performance.now())) {
-        answered = true;
-        if (f.kind === 'status') { state(`受信中。まわりの雑音 ${f.noise}dBm`); continue; }
-        $('rssi').textContent = `${f.rssi} dBm`;
-        $('count').textContent = ++count;
-        show(`${describe(f.data).text}  ${f.rssi}dBm`);
-      }
-    }
-  } finally { clearTimeout(timer); }
+  state('USBはつながりました。モデムを確認中…');
+  navigator.wakeLock?.request('screen').catch(() => {}); // only keeps the screen on; may take its time
+  await port.run((kind, text, level) => {
+    if (kind === 2) return state(`受信中。まわりの雑音 ${level}dBm`);
+    if (kind === 3) return state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true);
+    $('rssi').textContent = level ? `${level} dBm` : '近すぎて測れません';
+    $('count').textContent = ++count;
+    show(level ? `${text}  ${level}dBm` : text);
+  });
 }
 
 $('connect').onclick = async () => {
   if (!navigator.usb) return state('このブラウザではUSBを使えません。AndroidのChromeで開いてください', true);
   $('connect').disabled = true;
   try {
-    await run(await navigator.usb.requestDevice({ filters: [Ch340.filter] }));
+    await run(await navigator.usb.requestDevice({ filters: [FILTER] }));
   } catch (e) {
     state(e.name === 'NotFoundError' ? 'ドングルが選ばれませんでした' : `切れました: ${e.name}: ${e.message}`, true);
     try { await port?.close(); } catch { /* already gone */ }

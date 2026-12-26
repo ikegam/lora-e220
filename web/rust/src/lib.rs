@@ -1,0 +1,338 @@
+//! The `e220` driver for a web page. The page moves bytes between USB and
+//! [`Session`]; what they mean is decided here and in the driver.
+//!
+//! The functions exported at the end are the whole interface. Data goes through
+//! one buffer in each direction, so no binding generator is needed.
+use e220::ip::{Assembler, Piece};
+use e220::protocol::{split_rssi, Decoder, Kind, Rx};
+use e220::{Config, Event, MayLosePacket, Modem, Transport, BROADCAST};
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::convert::Infallible;
+
+/// CH340: vendor requests (request, value, index) for 115200 baud, 8N1, DTR and
+/// RTS on. As in Linux's ch341.c.
+pub fn ch340_setup(baud: u32) -> [(u8, u16, u16); 7] {
+    let mut factor = 1_532_620_800 / baud;
+    let mut divisor = 3u16;
+    while factor > 0xFFF0 && divisor > 0 {
+        factor >>= 3;
+        divisor -= 1;
+    }
+    let factor = (0x10000 - factor) as u16;
+    let speed = [
+        (0x9A, 0x1312, factor & 0xFF00 | 0x80 | divisor),
+        (0x9A, 0x0F2C, factor & 0xFF),
+    ];
+    [
+        (0xA1, 0, 0),
+        speed[0],
+        speed[1],
+        (0x9A, 0x2518, 0x00C3),
+        (0xA1, 0x501F, 0xD90A),
+        speed[0],
+        (0xA4, 0xFF9F, 0),
+    ]
+}
+
+#[derive(Default)]
+struct Usb {
+    arrived: RefCell<VecDeque<u8>>,
+    to_send: RefCell<VecDeque<Vec<u8>>>,
+}
+
+impl Transport for Usb {
+    type Error = Infallible;
+
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Infallible> {
+        let mut arrived = self.arrived.borrow_mut();
+        let n = buf.len().min(arrived.len());
+        for (b, a) in buf.iter_mut().zip(arrived.drain(..n)) {
+            *b = a;
+        }
+        Ok(n)
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
+        self.to_send.borrow_mut().push_back(bytes.to_vec());
+        Ok(())
+    }
+
+    fn wait(&mut self, _: u32) {}
+}
+
+/// What the page shows.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Shown {
+    Received { text: String, rssi: Option<i16> },
+    Status { noise: i16 },
+    NoStatus,
+}
+
+pub struct Session {
+    modem: Modem<Usb, Decoder>,
+    ip: Assembler,
+}
+
+impl Session {
+    /// The modem has the settings all our dongles have: see NOTES.md.
+    pub fn new() -> Self {
+        let config = Config::range_test(BROADCAST);
+        let modem = Modem::with_framer(Usb::default(), config, Decoder::new(&config))
+            .expect("our own settings");
+        Self {
+            modem,
+            ip: Assembler::default(),
+        }
+    }
+
+    pub fn arrived(&mut self, bytes: &[u8]) {
+        self.modem.transport().arrived.borrow_mut().extend(bytes);
+    }
+
+    /// Next bytes for USB, to be written in one go.
+    pub fn to_send(&mut self) -> Option<Vec<u8>> {
+        self.modem.transport().to_send.borrow_mut().pop_front()
+    }
+
+    /// Nothing goes on the air for this.
+    pub fn ask_status(&mut self, now: u64) -> bool {
+        self.modem.ask_status(now, MayLosePacket).is_ok()
+    }
+
+    /// Call after `arrived`, and every 50 ms or so.
+    pub fn poll(&mut self, now: u64) -> Option<Shown> {
+        loop {
+            match self.modem.poll(now).ok()?? {
+                Event::Received { item, .. } => return Some(self.describe(item)),
+                Event::Status(s) => {
+                    return Some(Shown::Status {
+                        noise: s.ambient_rssi,
+                    })
+                }
+                Event::NoStatus => return Some(Shown::NoStatus),
+                Event::Sent | Event::ChannelBusy => {}
+            }
+        }
+    }
+
+    fn describe(&mut self, item: Rx) -> Shown {
+        let (text, rssi) = match item {
+            Rx::Packet(p, rssi) => {
+                let what = match p.kind {
+                    Kind::Ping => "ping",
+                    Kind::Pong => "返事",
+                    Kind::Ack => "受け取りの確認",
+                };
+                (format!("{}番 → {}番 {what} #{}", p.from, p.to, p.seq), rssi)
+            }
+            Rx::Text(t, rssi) => (
+                format!("{}番 → {}番 「{}」", t.from, t.to, printable(&t.text)),
+                rssi,
+            ),
+            Rx::Raw(raw) => {
+                let (data, level) = split_rssi(&raw);
+                let text = match self.ip.feed(data) {
+                    Piece::Done { from, packet } => {
+                        format!("{from}番から IPパケット {}バイト", packet.len())
+                    }
+                    Piece::More | Piece::Useless => format!("{}番から IPパケットの一部", data[2]),
+                    Piece::Other => {
+                        let hex: Vec<_> =
+                            data.iter().take(16).map(|b| format!("{b:02x}")).collect();
+                        format!("{}バイト: {}", data.len(), hex.join(" "))
+                    }
+                };
+                (text, level)
+            }
+        };
+        Shown::Received { text, rssi }
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Texts come from anyone: no control characters, and none that turn the
+/// writing direction.
+fn printable(s: &str) -> String {
+    let bad = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+    };
+    s.chars().map(|c| if bad(c) { ' ' } else { c }).collect()
+}
+
+struct Page {
+    session: Session,
+    buffer: [u8; 1024],
+    /// Length of what is in `buffer` for the page, and a number with it.
+    level: i32,
+}
+
+thread_local! {
+    static PAGE: RefCell<Page> =
+        RefCell::new(Page { session: Session::new(), buffer: [0; 1024], level: 0 });
+}
+
+fn page<R>(f: impl FnOnce(&mut Page) -> R) -> R {
+    PAGE.with(|p| f(&mut p.borrow_mut()))
+}
+
+impl Page {
+    fn put(&mut self, bytes: &[u8]) -> u32 {
+        let n = bytes.len().min(self.buffer.len());
+        self.buffer[..n].copy_from_slice(&bytes[..n]);
+        n as u32
+    }
+}
+
+/// Where the 1024 bytes of the buffer are. They don't move.
+#[no_mangle]
+pub extern "C" fn buffer() -> *mut u8 {
+    page(|p| p.buffer.as_mut_ptr())
+}
+
+/// Forgets everything. For a dongle that was just connected.
+#[no_mangle]
+pub extern "C" fn start() {
+    page(|p| p.session = Session::new());
+}
+
+/// Request `n` for the CH340 in the buffer: request, value and index, 16 bits
+/// each, little endian. 0 if there are no more.
+#[no_mangle]
+pub extern "C" fn setup(n: u32) -> u32 {
+    let Some(&(request, value, index)) = ch340_setup(115_200).get(n as usize) else {
+        return 0;
+    };
+    let bytes: Vec<u8> = [request as u16, value, index]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    page(|p| p.put(&bytes))
+}
+
+/// The page put `len` bytes from USB in the buffer.
+#[no_mangle]
+pub extern "C" fn arrived(len: u32) {
+    page(|p| {
+        let n = (len as usize).min(p.buffer.len());
+        p.session.arrived(&p.buffer[..n]);
+    });
+}
+
+/// Length of the next bytes for USB in the buffer, 0 if none.
+#[no_mangle]
+pub extern "C" fn to_send() -> u32 {
+    page(|p| p.session.to_send().map_or(0, |b| p.put(&b)))
+}
+
+#[no_mangle]
+pub extern "C" fn ask_status(now: f64) -> u32 {
+    page(|p| p.session.ask_status(now as u64) as u32)
+}
+
+/// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
+/// the noise. 3: the modem doesn't answer.
+#[no_mangle]
+pub extern "C" fn poll(now: f64) -> u32 {
+    page(|p| {
+        let (kind, level, text) = match p.session.poll(now as u64) {
+            None => return 0,
+            Some(Shown::Received { text, rssi }) => (1, rssi.unwrap_or(0), text),
+            Some(Shown::Status { noise }) => (2, noise, String::new()),
+            Some(Shown::NoStatus) => (3, 0, String::new()),
+        };
+        p.level = level as i32;
+        let n = p.put(text.as_bytes());
+        kind | n << 8
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn level() -> i32 {
+    page(|p| p.level)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hex(s: &str) -> Vec<u8> {
+        s.split(' ')
+            .map(|b| u8::from_str_radix(b, 16).unwrap())
+            .collect()
+    }
+
+    /// As the modem delivers it in Strict Mode, with -57 dBm.
+    fn delivered(data: &[u8]) -> Vec<u8> {
+        let mut f = vec![data.len() as u8 + 4, 0xFF, 0xFF];
+        f.extend(data);
+        f.push(0xC7);
+        f.push(f.iter().fold(0, |x, b| x ^ b));
+        f
+    }
+
+    fn texts(s: &mut Session, now: u64) -> Vec<String> {
+        std::iter::from_fn(|| s.poll(now))
+            .map(|e| match e {
+                Shown::Received { text, rssi } => {
+                    assert_eq!(rssi, Some(-57));
+                    text
+                }
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shows_what_arrives() {
+        // From docs/protocol.md
+        let ping = delivered(&hex("4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0"));
+        let text = delivered(&hex("4c 52 13 03 01 ab cd 06 e5 85 ac e5 9c 92 4e 6a"));
+        let mut s = Session::new();
+        for (i, b) in ping.iter().chain(&text).enumerate() {
+            s.arrived(&[*b]);
+            if i + 1 == ping.len() {
+                assert_eq!(texts(&mut s, 0), ["3番 → 1番 ping #1"]);
+            }
+        }
+        assert_eq!(texts(&mut s, 0), ["3番 → 1番 「公園」"]);
+        let ip = e220::ip::split(&[0x45; 300], 2, 9, 197).unwrap();
+        ip.iter().for_each(|p| s.arrived(&delivered(p)));
+        assert_eq!(
+            texts(&mut s, 1),
+            ["2番から IPパケットの一部", "2番から IPパケット 300バイト"]
+        );
+        s.arrived(&delivered(&[1, 0xAB]));
+        assert_eq!(texts(&mut s, 2), ["2バイト: 01 ab"]);
+    }
+
+    #[test]
+    fn status() {
+        let mut s = Session::new();
+        assert!(s.ask_status(1000));
+        assert_eq!(s.to_send().unwrap(), [0xFF, 0xFF, 0xC1, 0xA0, 5]);
+        let mut reply = vec![11, 0xFF, 0xFF, 0xC1, 0xA0, 5, 0, 0, 9, 0x88, 0xC7];
+        reply.push(reply.iter().fold(0, |x, b| x ^ b));
+        s.arrived(&reply);
+        assert_eq!(s.poll(1010), Some(Shown::Status { noise: -120 }));
+        assert!(s.ask_status(2000));
+        assert_eq!(s.poll(3000), Some(Shown::NoStatus));
+    }
+
+    #[test]
+    fn no_tricks_in_texts() {
+        assert_eq!(printable("a\u{1b}[2J\n\u{202e}公園"), "a [2J  公園");
+    }
+
+    #[test]
+    fn setup_for_115200() {
+        let s = ch340_setup(115_200);
+        assert_eq!((s[1], s[2]), ((0x9A, 0x1312, 0xCC83), (0x9A, 0x0F2C, 8)));
+    }
+}

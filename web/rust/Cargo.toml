@@ -1,0 +1,19 @@
+[package]
+name = "e220-web"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "The e220 driver for browsers: plain WebAssembly, no wasm-bindgen"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+e220 = { path = "../../e220", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

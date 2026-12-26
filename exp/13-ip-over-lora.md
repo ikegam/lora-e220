@@ -34,9 +34,34 @@
 - **受けるのは、pingと許可したポート (標準は5000番) だけ。** LoRaには暗号も送信者の確認もなく、近くの誰でも送れるため。ブロードキャストやマルチキャストも電波に出さない
 
 ## 常設のしかた
+sudoは要らない。インターフェースはNetworkManagerが作り、中身はユーザーのサービスが運ぶ (ログイン中に動く)。`nmcli` は、そのPCの画面の前の端末で実行する。ssh越しだと断られる。
+
+`N` はドングルのアドレス。`PORT` は `ls /dev/serial/by-path/` で調べる。挿す場所を変えたら書き直す。
+
+```sh
+cd e220
+N=1
+PORT=/dev/serial/by-path/...
+
+cargo build --release
+install -Dm755 target/release/e220 ~/.local/bin/e220
+install -Dm644 lora0.service ~/.config/systemd/user/lora0.service
+printf 'PORT=%s\nADDRESS=%s\n' "$PORT" "$N" > ~/.config/lora0.conf
+
+nmcli connection add type tun con-name lora0 ifname lora0 mode tun owner "$(id -u)" \
+  ipv4.method manual ipv4.addresses "10.220.0.$N/24" ipv4.never-default yes \
+  ipv4.routes "10.220.0.0/24 mtu=570" ipv4.route-metric 50 \
+  link.tx-queue-length 5 ipv6.method disabled
+
+systemctl --user daemon-reload
+systemctl --user enable --now lora0
 ```
-cd e220 && cargo build --release && cd ..
-sudo ruby setup/install_lora0.rb /dev/ttyUSB0 1     # 番号はドングルのアドレス
-sudo ruby setup/install_lora0.rb --remove           # 元に戻す
+
+元に戻す:
+```sh
+systemctl --user disable --now lora0
+nmcli connection delete lora0
+rm ~/.local/bin/e220 ~/.config/systemd/user/lora0.service ~/.config/lora0.conf
 ```
-`lora0` が動いている間、そのドングルは `home.rb` や `listen.rb` では使えない。
+
+`lora0` が動いている間、そのドングルは `home.rb` や `listen.rb` では使えない。`systemctl --user stop lora0` で止める。

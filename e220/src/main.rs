@@ -302,13 +302,8 @@ fn net(port: &str, args: &mut Args) -> Result<()> {
     let max = config.max_payload(config.channel);
     let mtu = PIECES * (max - ip::OVERHEAD);
     let mut modem = Modem::new(SerialPort::open(port, config.baud)?, config)?;
-    let mut tun = Tun::open(&name).map_err(|e| {
-        format!(
-            "{name}: {e}\nTo make the interface once, as administrator:\n  \
-             ip tuntap add {name} mode tun user $USER\n  ip addr add {a}.{b}.{c}.{me}/24 dev {name}\n  \
-             ip link set {name} mtu {mtu} txqueuelen 5 up"
-        )
-    })?;
+    let mut tun = Tun::open(&name)
+        .map_err(|e| format!("{name}: {e} (does it exist, and is it yours? See exp/13-ip-over-lora.md)"))?;
     println!("{name}: {a}.{b}.{c}.{me}, packets up to {mtu} bytes, ports {:?}", filter.ports);
 
     let fds = [modem.transport().as_raw_fd(), tun.as_raw_fd()];

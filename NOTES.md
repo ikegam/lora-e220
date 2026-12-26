@@ -61,7 +61,6 @@
 - `configure.rb PORT 番号 [REG0] [CH]` 1台に番号と設定を書く。同じくStrict Modeでは使えない
 - `radio_config.rb` SF、出力、WORの周期だけを変える
 - `strict.rb PORT on|off` Strict Modeの切り替え。[08](exp/08-strict-mode.md) の注意を読むこと
-- `install_lora0.rb PORT 番号` ドングルを `lora0` (IP 10.220.0.番号) として常設する。DIPはON・ONのまま、管理者で実行 ([13](exp/13-ip-over-lora.md))
 - `probe_lines.rb` DTR/RTSの配線確認 ([00](exp/00-mode-control.md))
 - `scan_all.rb`、`wait_config.rb` 最初の設定のバックアップに使ったもの
 

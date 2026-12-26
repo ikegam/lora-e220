@@ -1,11 +1,11 @@
 # Do packets of different spreading factors survive a real overlap at equal strength? About 60 s. See exp/11-sf-overlap.md.
-# usage: ruby sf_overlap.rb levels|same|diff VICTIM_PORT RX_PORT JAM_PORT [--trials N] [--delays MS,MS...]
+# usage: ruby measure/sf_overlap.rb levels|same|diff VICTIM_PORT RX_PORT JAM_PORT [--trials N] [--delays MS,MS...]
 # levels: show both strengths at the receiver until Ctrl-C. same: jammer at SF9 too. diff: jammer at SF7.
 # Victim and receiver stay at SF9. Normal mode, Strict Mode, 0x0A = 60 on both senders.
 # Both packets are on air for longer than the 0.1 s wait of the carrier sense. So when neither sender reports a timeout,
 # they started at almost the same moment and overlapped.
 require 'optparse'
-require_relative 'lib/strict_link'
+require_relative '../lib/strict_link'
 $stdout.sync = true
 trials = 20
 delays = [-6, -4, -2, 0, 2, 4, 6]
@@ -15,7 +15,7 @@ OptionParser.new do |o|
 end.parse!
 MODE, *ports = ARGV
 unless %w[levels same diff].include?(MODE) && ports.uniq.size == 3
-  abort 'usage: ruby sf_overlap.rb levels|same|diff VICTIM_PORT RX_PORT JAM_PORT [--trials N] [--delays MS,...]'
+  abort 'usage: ruby measure/sf_overlap.rb levels|same|diff VICTIM_PORT RX_PORT JAM_PORT [--trials N] [--delays MS,...]'
 end
 VICTIM, RX, JAM = ports.map { |p| StrictLink.new(p) }
 VICTIM_SIZE = 20

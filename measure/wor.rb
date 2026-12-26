@@ -1,13 +1,13 @@
 # WOR (wake on radio): delivery and latency to a sleeping receiver. About 70 s. See exp/10-wor.md.
-# usage: ruby wor.rb PERIOD_MS [--seconds S] [PORT...]   (default: 28 s for each kind of sender, all ports)
+# usage: ruby measure/wor.rb PERIOD_MS [--seconds S] [PORT...]   (default: 28 s for each kind of sender, all ports)
 # Needs three dongles with the same settings: WOR receiver (switch 1 ON, 2 OFF), WOR sender (1 OFF, 2 ON), normal (ON, ON).
 # Roles are found over the air, so the order of the ports does not matter.
 require 'optparse'
-require_relative 'lib/strict_link'
+require_relative '../lib/strict_link'
 $stdout.sync = true
 seconds = 28.0
 OptionParser.new { |o| o.on('--seconds S', Float) { |v| seconds = v } }.parse!
-period = Integer(ARGV.shift || abort('usage: ruby wor.rb PERIOD_MS [PORT...]')) / 1000.0
+period = Integer(ARGV.shift || abort('usage: ruby measure/wor.rb PERIOD_MS [PORT...]')) / 1000.0
 abort 'PERIOD_MSは500から3000' unless period.between?(0.5, 3)
 ports = ARGV.empty? ? E220.ports : ARGV
 abort "ドングルは3台必要 (見つかったのは #{ports.join(' ')})" unless ports.size == 3

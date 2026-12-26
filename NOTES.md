@@ -38,27 +38,46 @@
 - 受信中に環境ノイズ (`C0 C1 C2 C3`) を問い合わせると、受信中のデータが失われる
 
 ## スクリプト
-実行: `ruby <名前>` (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)
-- `who.rb` つながっているドングルの番号と設定を表示 (設定モード)
-- `configure.rb PORT 番号 [REG0] [CH]` 実験用設定を書き込む (設定モード)
-- `link_test.rb PORT_A 番号A PORT_B 番号B [回数] [バイト数]` 双方向の通信テスト (通常モード)
-- `interference.rb jam|offset 送信PORT 受信PORT 受信番号 [じゃま役PORT]` 混信とチャンネルずらし (通常モード)
-- `overlap.rb 送信PORT 受信PORT 受信番号 じゃま役PORT` 電波が本当に重なるタイミングを探す (通常モード)
-- `ident.rb` どのポートが何台目かを通信で調べる (通常モード)
-- `many_to_one.rb`、`relay.rb` 多対1と中継 (通常モード)
-- `airtime.rb`、`broadcast_burst.rb` 送信時間の内訳、一斉送信と連続送信 (通常モード)
-- `home.rb PORT 番号` 距離試験の家側。pingに自動で返事をする。文字メッセージも受け、1行打つと最後に受信した相手に送る。Tab5の速度測定にも答える
-- `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
-- `ruby test/run.rb` テスト
-- `strict.rb PORT on|off` Strict Modeの切り替え (設定モード)、`strict_test.rb`、`carrier_sense.rb` (通常モード)。[08](exp/08-strict-mode.md) の注意を読むこと
-- `config_all.rb` つないだ全部に今の標準設定を書く (設定モード)、`strict_matrix.rb` 全組み合わせの確認、`listen.rb PORT...` 家側の聞き役 (通常モード)
-- `e220/` RustのドライバとCLI。LinuxとTab5で共用
+このフォルダで `ruby setup/who.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
+
+| 場所 | 用途 | DIP |
+|---|---|---|
+| 直下 | 距離試験で毎回使うもの | ON・ON (通常モード) |
+| `setup/` | ドングルの設定を読み書きする | **OFF・OFF** (設定モード) |
+| `measure/` | 特性を測る | ON・ON (通常モード) |
+| `lib/`、`test/` | 共通処理とテスト | - |
+
+ドングルのポートを使うものは、同じポートを使う `home.rb` や `listen.rb` を止めてから動かす。
+
+### 直下
+- `home.rb PORT 番号` 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る
+- `listen.rb PORT...` 家側の聞き役。受けたものを記録するだけ
 - `watch.rb [ほかのPC...]` 受信状況を1画面に表示 (記録を読むだけ)
-- `bench.rb PORT 相手 [回数] [長さ...]` Tab5との速さを測る (通常モード、`home.rb`を止めてから)
-- `wor.rb`、`sf_overlap.rb`、`radio_config.rb` 省電力受信と、違うSFの混信。手順は [10](exp/10-wor.md) と [11](exp/11-sf-overlap.md)
-- `probe_lines.rb` DTR/RTSの配線確認 (設定モード)
-- `scan_all.rb`, `wait_config.rb` 最初のバックアップに使ったもの
+- `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
+
+### setup/
+- `config_all.rb` つないだ全部に今の標準設定を書く。**普段はこれを使う**
+- `who.rb` つながっているドングルの番号と設定を表示。Strict Modeのドングル (今の4台) では使えない
+- `configure.rb PORT 番号 [REG0] [CH]` 1台に番号と設定を書く。同じくStrict Modeでは使えない
+- `radio_config.rb` SF、出力、WORの周期だけを変える
+- `strict.rb PORT on|off` Strict Modeの切り替え。[08](exp/08-strict-mode.md) の注意を読むこと
+- `probe_lines.rb` DTR/RTSの配線確認 ([00](exp/00-mode-control.md))
+- `scan_all.rb`、`wait_config.rb` 最初の設定のバックアップに使ったもの
+
+### measure/
+- `ident.rb` どのポートが何台目かを通信で調べる
+- `link_test.rb` 2台の間の双方向の通信テスト ([01](exp/01-speed.md))
+- `interference.rb`、`overlap.rb` チャンネルずらしと混信 ([02](exp/02-channel-offset.md)、[03](exp/03-interference.md))
+- `many_to_one.rb`、`relay.rb` 多対1と中継 ([04](exp/04-many-to-one.md)、[05](exp/05-relay.md))
+- `airtime.rb`、`broadcast_burst.rb` 送信時間の内訳、一斉送信と連続送信 ([07](exp/07-airtime-steps.md))
+- `strict_test.rb`、`carrier_sense.rb`、`strict_matrix.rb` Strict Mode、空き確認、全組み合わせの確認 ([08](exp/08-strict-mode.md))
+- `bench.rb PORT 相手 [回数] [長さ...]` Tab5との速さ ([09](exp/09-throughput.md))
+- `wor.rb`、`sf_overlap.rb` 省電力受信と、違うSFの混信 ([10](exp/10-wor.md)、[11](exp/11-sf-overlap.md))
+
+### 共通
 - `lib/e220.rb` シリアル通信とE220の共通処理。`lib/lora_packet.rb` 電文、`lib/lora_chat.rb` メッセージの再送と重複の判定
+- `ruby test/run.rb` 全テスト (ドングルは不要)
+- `e220/` RustのドライバとCLI。LinuxとTab5で共用
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

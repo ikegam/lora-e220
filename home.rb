@@ -1,7 +1,7 @@
 # 距離試験の家側。pingを受けたら、受信強度と時刻を入れたpongを返す (通常モード、DIP ON・ON)。
 # 文字メッセージも受けて表示する。1行打ってEnterを押すと、最後に受信した相手に送る。
 # 使い方: ruby home.rb PORT HOME_ADDR [LOG_DIR] [--compat]
-# ドングルはStrict Mode (strict.rb PORT on 60) が前提。元の設定のドングルなら --compat を付ける。
+# ドングルはStrict Mode (setup/strict.rb PORT on 60) が前提。元の設定のドングルなら --compat を付ける。
 # Tab5の速度測定にも答える。測定中はメッセージを送らない。
 # 記録: logs/home-YYYYMMDD.csv (列は docs/log-format.md)。Ctrl-Cで終了。
 # 環境ノイズ (C0 C1 C2 C3) は問い合わせない。受信中のデータが失われるため。

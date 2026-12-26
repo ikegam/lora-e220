@@ -1,9 +1,9 @@
 # Change only SF, power or WOR period of the given dongles, then read back. Config mode (both DIP switches OFF).
-# usage: ruby radio_config.rb [--sf 7|9] [--power 0-13] [--wor 500|1000|1500|2000|2500|3000] [--standard] PORT...
+# usage: ruby setup/radio_config.rb [--sf 7|9] [--power 0-13] [--wor 500|1000|1500|2000|2500|3000] [--standard] PORT...
 # --standard = --sf 9 --power 13 --wor 2000. Without options it only shows the settings.
-# Refuses a dongle without the standard Strict Mode settings (09 = 6C, 0A = 60): run config_all.rb first.
+# Refuses a dongle without the standard Strict Mode settings (09 = 6C, 0A = 60): run setup/config_all.rb first.
 require 'optparse'
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 want = {}
 OptionParser.new do |o|
   o.on('--standard') { want.update(sf: 9, power: 13, wor: 2000) }
@@ -17,7 +17,7 @@ WOR = [500, 1000, 1500, 2000, 2500, 3000].freeze                   # register 05
 abort "SFは#{RATE.keys.join('か')}" if want[:sf] && !RATE[want[:sf]]
 abort '出力は0から13' if want[:power] && !POWER[want[:power]]
 abort "WORは#{WOR.join('、')}" if want[:wor] && !WOR.include?(want[:wor])
-abort 'usage: ruby radio_config.rb [options] PORT...' if ARGV.empty?
+abort 'usage: ruby setup/radio_config.rb [options] PORT...' if ARGV.empty?
 
 def show(regs)
   sf = RATE.key(regs.getbyte(2) & 0x1F) || '?'
@@ -39,7 +39,7 @@ ok = ARGV.map do |port|
     read = ->(register, size) { ask.call(E220.bytes(0xC1, register, size), register, size) }
     now = read.call(0, 6) or next puts("#{port}: 設定モードではない (スイッチを2つともOFFに)") || false
     unless [read.call(9, 1), read.call(10, 1)] == ["\x6C".b, "\x60".b] && now.getbyte(4) < 15
-      next puts("#{port}: 標準設定ではない。先に config_all.rb") || false
+      next puts("#{port}: 標準設定ではない。先に setup/config_all.rb") || false
     end
     new = now.dup
     new.setbyte(2, now.getbyte(2) & 0xE0 | RATE[want[:sf]]) if want[:sf]

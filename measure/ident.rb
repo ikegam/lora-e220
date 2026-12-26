@@ -1,6 +1,6 @@
 # Which port is which dongle, found over the air. Normal mode (DIP ON/ON), same SF and channel.
-# usage: ruby ident.rb [ADDRESS...]   default: 1 2 3 4
-require_relative 'lib/e220'
+# usage: ruby measure/ident.rb [ADDRESS...]   default: 1 2 3 4
+require_relative '../lib/e220'
 addresses = ARGV.empty? ? [1, 2, 3, 4] : ARGV.map(&:to_i)
 ports = E220.ports.to_h { |p| [p, E220.open(p, E220::NORMAL_BAUD)] }
 sleep 0.3

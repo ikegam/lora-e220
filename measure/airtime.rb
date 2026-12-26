@@ -1,8 +1,8 @@
 # Latency for every payload size: LoRa sends whole symbols, so time should rise in steps, not smoothly.
-# usage: ruby airtime.rb TX_PORT RX_PORT RX_ADDR SF BW_KHZ [MAX_SIZE] [REPEAT] [--strict] [--quiet ADDR]
+# usage: ruby measure/airtime.rb TX_PORT RX_PORT RX_ADDR SF BW_KHZ [MAX_SIZE] [REPEAT] [--strict] [--quiet ADDR]
 # --strict: both dongles are in Strict Mode. --quiet: ask the Tab5 app at that address to pause its pings meanwhile.
 # Fits latency - UART time to the airtime formula of the datasheet, with unknown header bytes and fixed delay.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 strict = ARGV.delete('--strict')
 quiet = (i = ARGV.index('--quiet')) && ARGV.slice!(i, 2)[1].to_i
 tx_port, rx_port, addr, sf, bw, max, rep = ARGV

@@ -1,4 +1,4 @@
-# wor.rb、sf_overlap.rb、radio_config.rb を、擬似端末につないだ偽のドングルで動かす。電波は出ない
+# measure/wor.rb、measure/sf_overlap.rb、setup/radio_config.rb を、擬似端末につないだ偽のドングルで動かす。電波は出ない
 require 'pty'
 require 'open3'
 require_relative 'helper'
@@ -89,7 +89,7 @@ end
 
 test('wor: 役を自分で見つけ、届いた数と時間を出す') do
   with_air([[:normal, 9, -50], [:sleep, 9, -50], [:wake, 9, -50]]) do |air|
-    out, good = script('wor.rb', 500, '--seconds', 3, *air.links)
+    out, good = script('measure/wor.rb', 500, '--seconds', 3, *air.links)
     ok good, out
     ok out.include?('WOR受信 port1、WOR送信 port2、通常 port0'), out
     ok out.match?(%r{^WOR送信: WOR受信へ ([1-9]\d*)/\1、9\d\dms}), out
@@ -101,11 +101,11 @@ end
 
 test('wor: DIPが違えば止まる') do
   with_air([[:normal, 9, -50], [:sleep, 9, -50], [:normal, 9, -50]]) do |air|
-    out, good = script('wor.rb', 500, *air.links)
+    out, good = script('measure/wor.rb', 500, *air.links)
     ok !good && out.include?('WOR送信のドングルが見つからない'), out
   end
   with_air([[:normal, 9, -50]] * 3) do |air|
-    out, good = script('wor.rb', 500, *air.links)
+    out, good = script('measure/wor.rb', 500, *air.links)
     ok !good && out.include?('1台のはず'), out
   end
 end
@@ -115,13 +115,13 @@ test('sf_overlap: 重なったときだけ数え、待った方を区別する')
   { [9, 'same', false] => 'そのうち届いた 0、失われた 4', [7, 'diff', true] => 'そのうち届いた 4、失われた 0' }.map do |(sf, mode, survive), want|
     Thread.new do
       with_air([[:normal, 9, -52], [:normal, 9, -50], [:normal, sf, -50]], survive:) do |air|
-        out, good = script('sf_overlap.rb', mode, *air.links, '--trials', 2, '--delays=-100,0,100')
+        out, good = script('measure/sf_overlap.rb', mode, *air.links, '--trials', 2, '--delays=-100,0,100')
         ok good, out
         ok out.include?('送信側 -52dBm、じゃま役 -50dBm、差 2dB。よい'), out
         ok out.include?('ずれ -100ms: じゃま役が待った、じゃま役が待った'), out
         ok out.include?('ずれ +100ms: 送信側が待った、送信側が待った'), out
         ok out.include?("重なった 4/8、#{want}"), out
-        wrong, = script('sf_overlap.rb', mode == 'same' ? 'diff' : 'same', *air.links)
+        wrong, = script('measure/sf_overlap.rb', mode == 'same' ? 'diff' : 'same', *air.links)
         ok wrong.include?('じゃま役のSFが違う'), wrong
       end
     end
@@ -148,13 +148,13 @@ test('radio_config: 指定した項目だけを書き、標準でない設定は
         master.write(body + E220.bytes(StrictDecoder.xor(body)))
       end
     end
-    out, good = script('radio_config.rb', '--sf', 7, '--wor', 500, '--power', 11, port)
+    out, good = script('setup/radio_config.rb', '--sf', 7, '--wor', 500, '--power', 11, port)
     ok good && out.include?('4台目 00 04 e8 2e 00 c0 (SF7、11dBm、CH0、WOR 500ms) OK'), out
     same [[2, [0xE8, 0x2E, 0, 0xC0]]], writes
-    out, good = script('radio_config.rb', '--standard', port)
+    out, good = script('setup/radio_config.rb', '--standard', port)
     ok good && out.include?('00 04 f0 21 00 c3 (SF9、13dBm、CH0、WOR 2000ms) OK'), out
     regs[10] = 0
-    out, good = script('radio_config.rb', '--sf', 7, port)
+    out, good = script('setup/radio_config.rb', '--sf', 7, port)
     ok !good && out.include?('標準設定ではない'), out
     same 2, writes.size
   ensure

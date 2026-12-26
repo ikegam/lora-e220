@@ -1,5 +1,5 @@
 # Find start offsets where jammer and victim really overlap, and whether the victim packet survives.
-# usage: overlap.rb TX_PORT RX_PORT RX_ADDR JAM_PORT [DELAYS_MS,comma] [TRIALS]
+# usage: measure/overlap.rb TX_PORT RX_PORT RX_ADDR JAM_PORT [DELAYS_MS,comma] [TRIALS]
 # Jammer writes 197 bytes at t=0, victim writes 50 bytes at t=delay. The receiver logs packets and polls ambient RSSI.
 # Verdict per trial:
 #   OVERLAP-OK    victim arrived on time and the jammer was not delayed
@@ -7,7 +7,7 @@
 #   JAM-WAITED    victim arrived on time, jammer finished late or not at all in the window
 #   TX-WAITED     signal seen after the jammer's normal end (the victim, sent late)
 #   UNCLEAR       anything else
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 $stdout.sync = true
 tx_port, rx_port, jam_port = ARGV.fetch(0), ARGV.fetch(1), ARGV.fetch(3)

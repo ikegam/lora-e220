@@ -1,6 +1,6 @@
 # Every connected dongle broadcasts in turn; the others report what they heard. Normal mode, Strict Mode on.
-# usage: ruby strict_matrix.rb [ROUNDS]
-require_relative 'lib/strict_frame'
+# usage: ruby measure/strict_matrix.rb [ROUNDS]
+require_relative '../lib/strict_frame'
 dongles = E220.ports.to_h { |p| [p, E220.open(p, E220::NORMAL_BAUD)] }
 rounds = Integer(ARGV[0] || '3')
 sleep 0.3

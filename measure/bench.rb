@@ -1,6 +1,6 @@
 # Throughput between this dongle and the Tab5 app (which answers "LBE"/"LBS", see docs/protocol.md). Payload bits only.
-# usage: ruby bench.rb PORT PEER_ADDR [ROUNDS] [SIZE...]   (normal mode, Strict Mode, SF9; stop home.rb first)
-require_relative 'lib/strict_frame'
+# usage: ruby measure/bench.rb PORT PEER_ADDR [ROUNDS] [SIZE...]   (normal mode, Strict Mode, SF9; stop home.rb first)
+require_relative '../lib/strict_frame'
 port, peer, rounds, *sizes = ARGV
 rounds = Integer(rounds || '6')
 sizes = [197] if sizes.empty?

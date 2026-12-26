@@ -1,6 +1,6 @@
 # Three dongles send to one. How many packets survive with different sending rules?
-# usage: ruby many_to_one.rb RX_PORT RX_ADDR ROUNDS TX_PORT TX_PORT TX_PORT   (normal mode, same SF)
-require_relative 'lib/e220'
+# usage: ruby measure/many_to_one.rb RX_PORT RX_ADDR ROUNDS TX_PORT TX_PORT TX_PORT   (normal mode, same SF)
+require_relative '../lib/e220'
 rx_port, rx_addr, rounds, *tx_ports = ARGV
 rx_addr, rounds = rx_addr.to_i, rounds.to_i
 rx = E220.open(rx_port, E220::NORMAL_BAUD)

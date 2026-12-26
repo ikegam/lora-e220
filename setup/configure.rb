@@ -1,7 +1,7 @@
 # Write experiment settings to one E220 in config mode (DIP OFF/OFF) and verify.
-# usage: configure.rb PORT ADDRESS [REG0hex] [CHANNEL]
+# usage: setup/configure.rb PORT ADDRESS [REG0hex] [CHANNEL]
 # REG0 default F0 = UART 115200, SF9/BW125. Encryption key registers are not touched.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 port = ARGV.fetch(0)
 addr = Integer(ARGV.fetch(1), 10)

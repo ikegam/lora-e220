@@ -1,8 +1,8 @@
 # Does a Strict Mode dongle wait for a free channel? A busy dongle sends a long packet, the sender starts during it,
 # and a third dongle listens. Status registers A1 (timeout flag) and A2 (postponed count) are read from the sender.
-# usage: ruby carrier_sense.rb SENDER_PORT BUSY_PORT WITNESS_PORT [TRIALS]   (normal mode; sender in Strict Mode;
+# usage: ruby measure/carrier_sense.rb SENDER_PORT BUSY_PORT WITNESS_PORT [TRIALS]   (normal mode; sender in Strict Mode;
 #        stop home.rb first, the witness port must be free)
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 sp, bp, wp, trials = ARGV
 s, b, w = [sp, bp, wp].map { |p| E220.open(p, E220::NORMAL_BAUD) }
 sleep 0.3

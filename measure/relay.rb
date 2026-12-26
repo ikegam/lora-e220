@@ -1,6 +1,6 @@
 # Pass a message along a chain of dongles; the PC forwards at each hop.
-# usage: ruby relay.rb ROUNDS PORT:ADDR PORT:ADDR ...   (normal mode, same SF)
-require_relative 'lib/e220'
+# usage: ruby measure/relay.rb ROUNDS PORT:ADDR PORT:ADDR ...   (normal mode, same SF)
+require_relative '../lib/e220'
 rounds = ARGV.shift.to_i
 nodes = ARGV.map { |a| p, n = a.split(':'); [E220.open(p, E220::NORMAL_BAUD), n.to_i] }
 sleep 0.3

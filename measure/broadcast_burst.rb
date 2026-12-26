@@ -1,6 +1,6 @@
 # 1) one packet to address FFFF: who hears it? 2) back-to-back packets: real throughput. 3) ambient RSSI over time.
-# usage: ruby broadcast_burst.rb TX_PORT RX_PORT RX_ADDR [OTHER_RX_PORT...]
-require_relative 'lib/e220'
+# usage: ruby measure/broadcast_burst.rb TX_PORT RX_PORT RX_ADDR [OTHER_RX_PORT...]
+require_relative '../lib/e220'
 txp, rxp, addr, *others = ARGV
 addr = addr.to_i
 tx = E220.open(txp, E220::NORMAL_BAUD)

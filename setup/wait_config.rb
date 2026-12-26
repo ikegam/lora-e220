@@ -1,6 +1,6 @@
 # Wait for an E220 in config mode on any ttyUSB port, then save its registers. Never writes settings.
 require 'json'
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 $stdout.sync = true
 read = E220.unhex('c10008')
@@ -17,7 +17,7 @@ while E220.now < limit
       next
     end
     if r.bytesize == 11 && r.start_with?(read)
-      file = Time.now.strftime('backup/regs-%Y%m%d-%H%M%S.json')
+      file = File.join(__dir__, '../backup', Time.now.strftime('regs-%Y%m%d-%H%M%S.json'))
       File.write(file, JSON.generate({ port: port, registers: E220.hex(r[3..]) }))
       puts "FOUND #{port} #{E220.hex(r)} saved #{file}"
       exit

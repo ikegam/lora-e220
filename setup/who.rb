@@ -1,5 +1,5 @@
 # List address and settings of every connected E220 in config mode. Read-only.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 read = E220.unhex('c10006')
 E220.ports.each do |port|

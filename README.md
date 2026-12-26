@@ -36,5 +36,5 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 ## ライセンス
 © 2026 Hiroyuki Ikegami
 
-- プログラム (`*.rb`、Rustのドライバ `e220/`): [MIT](LICENSE)。`mym5stack/` は別リポジトリのライセンスに従う
+- プログラム (`*.rb` すべて、Rustのドライバ `e220/`): [MIT](LICENSE)。`mym5stack/` は別リポジトリのライセンスに従う
 - 実験記録、データ、写真 (`e220/`以外の`*.md`、`exp/`、`backup/`、`photos/`): [CC BY 4.0](LICENSE-CC-BY-4.0)

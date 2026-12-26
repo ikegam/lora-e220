@@ -13,7 +13,7 @@ const REPLY_MS: u64 = 1000;
 const SETTLE_MS: u64 = 30;
 /// The modem needs a moment after writing.
 const WRITTEN_MS: u64 = 300;
-/// Registers 0x09 and 0x0A of two new dongles (`strict.rb`).
+/// Registers 0x09 and 0x0A of two new dongles (`setup/strict.rb`).
 const STRICT_OFF: [u8; 2] = [0x14, 0x0D];
 
 /// Version register of the E220-900T22S(JP) with firmware 2.0. The 22L has 0x28
@@ -135,7 +135,7 @@ impl<T: Transport, C: FnMut() -> u64> Configurator<T, C> {
     }
 
     /// One register at a time: the modem refuses both at once. In this order,
-    /// as tried with `strict.rb`.
+    /// as tried with `setup/strict.rb`.
     fn write_strict(&mut self, values: [u8; 2]) -> Result<(), SetupError<T::Error>> {
         for (register, value) in (9..).zip(values) {
             self.command(0xC0, register, &[value])?;

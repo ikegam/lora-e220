@@ -1,7 +1,7 @@
 # Back up each E220 as it is plugged in (config mode). Read-only.
 # Stops after 4 attachments or 30 min (units 1-2 already done).
 require 'json'
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 $stdout.sync = true
 
@@ -33,7 +33,7 @@ while E220.now < limit && seen.size < 4
     n = seen.size + 1
     seen[k] = { order: n, usb: k, port: port, registers: E220.hex(regs[3..]), version_reply: E220.hex(version) }
     json = JSON.generate(seen[k])
-    File.write(Time.now.strftime("backup/scan-%Y%m%d-%H%M%S-#{n}.json"), json)
+    File.write(File.join(__dir__, "../backup", Time.now.strftime("scan-%Y%m%d-%H%M%S-#{n}.json")), json)
     puts json
   end
   sleep 2

@@ -1,7 +1,7 @@
 # Same-channel interference and channel-offset tests. All dongles in normal mode (DIP ON/ON).
-# usage: interference.rb jam|offset TX_PORT RX_PORT RX_ADDR [JAM_PORT]
+# usage: measure/interference.rb jam|offset TX_PORT RX_PORT RX_ADDR [JAM_PORT]
 # jam: jammer (other SF) sends 197 bytes; victim sends 50 bytes alone / at the same instant / 200 ms later.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 $stdout.sync = true
 mode, tx_port, rx_port = ARGV.fetch(0), ARGV.fetch(1), ARGV.fetch(2)

@@ -1,7 +1,7 @@
 # Two-way link test between two E220s in normal mode (DIP ON/ON).
-# usage: link_test.rb PORT_A ADDR_A PORT_B ADDR_B [COUNT] [SIZE]
+# usage: measure/link_test.rb PORT_A ADDR_A PORT_B ADDR_B [COUNT] [SIZE]
 # Reports delivery, latency (UART in -> UART out) and RSSI.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 
 $stdout.sync = true
 port_a, port_b = ARGV.fetch(0), ARGV.fetch(2)

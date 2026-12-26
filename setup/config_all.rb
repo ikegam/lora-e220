@@ -1,7 +1,7 @@
 # Same settings for every connected dongle, addresses kept. Config mode (DIP OFF/OFF). Verifies each one.
-# usage: ruby config_all.rb [REG0 hex, default F0 = UART 115200, SF9/BW125]
+# usage: ruby setup/config_all.rb [REG0 hex, default F0 = UART 115200, SF9/BW125]
 # Strict Mode on, carrier-sense timeout 0x60. Encryption key registers are not touched.
-require_relative 'lib/e220'
+require_relative '../lib/e220'
 reg0 = Integer(ARGV[0] || 'F0', 16)
 # Reply to a register command. In Strict Mode it is wrapped in a size byte and a checksum.
 ask = lambda do |e, cmd, start, size|

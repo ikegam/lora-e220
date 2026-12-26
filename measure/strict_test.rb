@@ -1,6 +1,6 @@
 # What Strict Mode adds: raw received frame, status registers, and polling RSSI during reception.
-# usage: ruby strict_test.rb TX_PORT RX_PORT RX_ADDR   (normal mode, both dongles in Strict Mode)
-require_relative 'lib/e220'
+# usage: ruby measure/strict_test.rb TX_PORT RX_PORT RX_ADDR   (normal mode, both dongles in Strict Mode)
+require_relative '../lib/e220'
 txp, rxp, addr = ARGV
 tx, rx = [txp, rxp].map { |p| E220.open(p, E220::NORMAL_BAUD) }
 addr = addr.to_i

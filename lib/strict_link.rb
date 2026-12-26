@@ -1,4 +1,4 @@
-# Strict Modeのドングル1台とのやり取り (通常モード、WORモード)。wor.rb と sf_overlap.rb が使う。
+# Strict Modeのドングル1台とのやり取り (通常モード、WORモード)。measure/wor.rb と measure/sf_overlap.rb が使う。
 require_relative 'strict_frame'
 
 class StrictLink

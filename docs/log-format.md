@@ -61,7 +61,7 @@ unix_ms,time_synced,result,size,sent,ok,bps_one_way,bps_total,rssi_tab5_dbm,rtt_
 | `rssi_tab5_dbm`, `rtt_ms` | 戻ったパケットの強さと往復時間の中央値。なければ空 |
 | `elapsed_ms` | bpsの計算に使った時間 |
 
-## 家側 (`home.rb` が `logs/home-YYYYMMDD.csv` に書く)
+## 家側 (`e220 home` が `logs/home-YYYYMMDD.csv` に書く)
 ```
 unix_ms,event,from,seq,rssi_home_dbm,home_count
 1767225600400,ping,3,41,-95,40
@@ -83,6 +83,8 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 メッセージの本文はこのCSVには書かず、`logs/messages-YYYYMMDD.tsv` (unix_ms、向き `in`/`out`/`lost`、相手、RSSI、本文) に残す。`text_sent` と `text_lost` の `from` は家のアドレス (CoAPのときは相手)。CoAPで受けたものにはRSSIがない。
 
 CoAPを使うときは、ほかに2つのファイルを置く。どちらも本文が入るので公開しない。`logs/outbox.tsv` は預かっているメッセージ (番号、宛先、書いた時刻、本文)、`logs/inbox.tsv` は重複を見分けるための受信ずみの記録 (送信元、番号、連番、本文)。Tab5のmicroSDにも `outbox.txt` と `seen.txt` がある。
+
+`e220 listen` は `logs/listen-YYYYMMDD.csv` に書く。列は `unix_ms,port,kind,from,to,seq,rssi_dbm`。`kind` は `ping`、`pong`、`text`、`text_ack`。正しい電文だけで、本文は書かない。
 
 `map.rb` に渡すと、`lost` のうち家に届いていたものを「行きだけ届いた」に分ける。連番が同じで、時刻の差が10秒以内の行を同じpingとみなす。
 

@@ -7,31 +7,54 @@ LoRaモデム E220-900T22S(JP) (ファームウェア ver2.0) のRustドライ�
 - [距離試験とメッセージの電文](../docs/protocol.md) (`e220::protocol`)
 - Linuxのシリアルポートとコマンド `e220` (フィーチャー `linux`、既定で有効。依存は`libc`だけ)
 
-**実機ではまだ動かしていない。** 確認したのは、擬似端末につないだ偽のモデムとのやり取りまで。
+通常モードの送受信は実機で使っている ([13](../exp/13-ip-over-lora.md)、[14](../exp/14-coap.md))。**`config` での書き込みは、実機ではまだ試していない。** 確認したのは、擬似端末につないだ偽のモデムとのやり取りまで。
 
 ## コマンド
-```
-cargo install --path e220
+```sh
+cargo build --release
+install -Dm755 target/release/e220 ~/.local/bin/e220
 
 # 設定モード (DIP OFF・OFF)
-e220 info /dev/ttyUSB0
+e220 info all
+e220 config all --standard
 e220 config /dev/ttyUSB0 --address 4 --sf 9 --bw 125 --strict on --dry-run
+e220 config /dev/ttyUSB0 --key 12ab --tag lager-1
+e220 config scan --save ../backup
 
 # 通常モード (DIP ON・ON)
-e220 listen /dev/ttyUSB0
+e220 home /dev/ttyUSB0 --address 1 --logs ../logs
+e220 listen /dev/ttyUSB0 /dev/ttyUSB1
 e220 ping /dev/ttyUSB0 --from 4 --to 1
 e220 send /dev/ttyUSB0 --from 4 --to 1 --text こんにちは
 e220 send /dev/ttyUSB0 --to 65535 --hex "01 02 03"
 e220 status /dev/ttyUSB0
+
+# lora0 の上で
+e220 coap get tab5-lora.local/status
+e220 coap post tab5-lora.local/msg "こんにちは"
 ```
 
-- `config`は、指定した項目だけを変え、書いた後に読み直して確かめる。`--dry-run`なら書かない。暗号キーには触れない
-- 通常モードではモデムの設定を読めない。既定 (115200bps、SF9/125kHz、CH0、Strict Mode) と違うなら `--baud --sf --bw --channel --packet --strict --carrier` で伝える
-- 同じポートを`home.rb`などが使っているときは、先に止める。両方が開くと、受信データを取り合う
+全部の項目は、引数なしの `e220` で出る。
+
+- 同じポートを使えるプログラムは1つ。先に使っているものがあれば、`busy` と出て止まる
+- `lora0` が動いているPCでは、ポートに `$XDG_RUNTIME_DIR/lora0-raw` を渡す
+- 通常モードではモデムの設定を読めない。既定 (115200bps、SF9/125kHz、CH0、Strict Mode) と違うなら、`--baud --sf --bw --channel --packet --strict --carrier` などで伝える
+
+### 設定 (`config`)
+- 指定した項目だけを変え、書いた後に読み直して確かめる。`--dry-run`なら書かない
+- `--standard` は番号 (アドレス) 以外を標準設定にする。ほかの項目を一緒に書くと、そちらが優先
+- ポートは複数書ける。`all` は `/dev/ttyUSB*` の全部
+- `--strict on` は、Strict Modeの細かい項目 (`--destination --size --rx-checksum --tx-checksum --aux-wait --low-voltage --carrier`) をまとめて標準にする。1つずつも変えられる。受信の形を変えたら、通常モードのコマンドにも同じものを付ける
+- **暗号キー (`--key`) は、モデムから読み出せないので、正しく書けたかを確かめられない。** 書いたら、ドングルどうしで通じるかを試す。キーが違うと通じない。0000が買ったときの値。コマンドの履歴に残ることにも注意
+- `--tag` は、ドングルの中に残る名札 (16バイトまで、日本語なら5字)。動作には影響しない
+- `scan` は、挿したドングルの設定を順に表示し、`--save` のフォルダに保存する。通常モードのドングルにも問い合わせてしまい、意味のない短い電波が出ることがあるので、先にスイッチを2つともOFFにする
+
+### 返事役 (`home`)
+pingに返事をし、文字を受け、打った文字を送り、速度測定に答え、[記録](../docs/log-format.md)を書く。`lora0-raw` を使うときは、文字をCoAPで送り、届かなければ預かる ([14](../exp/14-coap.md))。サービスにもできる ([13](../exp/13-ip-over-lora.md#返事役も常設する))。
 
 `net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--raw` を付けると、IP以外のパケットをほかのプログラムがシリアルポートのように使える。使い方は [exp/13](../exp/13-ip-over-lora.md)。
 
-`coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリが使う。[exp/14](../exp/14-coap.md)。
+ライブラリの `coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリと `e220 home` が使う。[exp/14](../exp/14-coap.md)。
 
 ## ライブラリ
 ```rust
@@ -70,6 +93,7 @@ e220 = { git = "https://github.com/ikegam/lora-e220.git", rev = "...", default-f
 | チャンネルは125/250/500kHzで37/36/30まで。上側の帯域 (15/14/13以上) では1パケット32バイト (うち3バイトは宛先とチャンネル) | データシートの9.4節 |
 | 送信出力の設定0を断る | 13dBmを超えるおそれがある (正誤表) |
 | ver2.0の22S以外には書き込まない | 22Lは出力の表が違う |
+| 暗号キーを読み書きの対象から外し、`write_key`だけで書く | 読み出せないので、ほかの設定と一緒に確かめられない |
 
 `ask_status`は、まだ1バイトも届いていない「電波を受信している途中のパケット」までは避けられない。引数の`MayLosePacket`は、それを承知したという印。
 
@@ -90,6 +114,7 @@ Strict Modeの既定は、空き確認を約100msで打ち切る設定 (`0x0A`=`
 - `0x0A`=`00`で空き確認が働くか
 - 電波を出している最中に状態を問い合わせると、どうなるか
 - 送信側のチェックサム (`tx_checksum`)、WOR、`ModeControl`の動作
+- 暗号キーと個体番号 (0xE0〜) の読み書き。データシートの説明だけで作った
 - チェックサムなしのStrict Modeで、長さのバイトが何を数えるか
 
 ## テスト

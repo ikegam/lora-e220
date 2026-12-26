@@ -51,14 +51,14 @@ sudo ufw allow in on lora0 to any port 5683 proto udp
 
 ## 使い方
 ```sh
-ruby coap.rb get tab5-lora.local/status
-ruby coap.rb post tab5-lora.local/msg "こんにちは"
+e220 coap get tab5-lora.local/status
+e220 coap post tab5-lora.local/msg "こんにちは"
 ```
-預けておきたい文字は `home.rb` で打つ。
+預けておきたい文字は `e220 home` で打つ ([常設](13-ip-over-lora.md#返事役も常設する)もできる)。
 ```sh
-ruby home.rb $XDG_RUNTIME_DIR/lora0-raw 1
+e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1
 ```
-打った文字は `logs/outbox.tsv` に残り、Tab5のpingが聞こえたら送られる。`home.rb` を止めても消えない (64通まで)。Tab5で打った文字はmicroSDの `outbox.txt` に残る (32通まで。カードがなければ電源を切るまで)。
+打った文字は `logs/outbox.tsv` に残り、Tab5のpingが聞こえたら送られる。`e220 home` を止めても消えない (64通まで)。Tab5で打った文字はmicroSDの `outbox.txt` に残る (32通まで。カードがなければ電源を切るまで)。
 
 中身の形と決まりは [docs/protocol.md](../docs/protocol.md#coap)。
 
@@ -66,4 +66,4 @@ ruby home.rb $XDG_RUNTIME_DIR/lora0-raw 1
 **暗号も、送信者の確認もない。** 近くにいる人はだれでも読めるし、だれのふりをしても送れる。だから、できるのは文字を送ることと、状態を見ることだけ。設定を変えたり、何かを実行したりする入り口は作らない。受けた文字は長さとUTF-8を確かめ、制御文字を取り除く。
 
 ## 使った部品
-CoAPの読み書きはRustの [coap-lite](https://github.com/martindisch/coap-lite) (MIT/Apache-2.0、no_std)。送り直し、重複の判定、預かる仕組みは `e220/src/coap.rs`。家側はRubyの `lib/coap.rb` と `lib/mailbox.rb`。
+CoAPの読み書きはRustの [coap-lite](https://github.com/martindisch/coap-lite) (MIT/Apache-2.0、no_std)。送り直し、重複の判定、預かる仕組みは `e220/src/coap.rs`、家側のファイルへの保存は `e220/src/bin/e220/home/mailbox.rs`。上の測定をしたときの家側はRuby版 (`home.rb`)。

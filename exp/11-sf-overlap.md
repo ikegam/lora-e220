@@ -3,7 +3,7 @@
 - 趣旨: [03](03-interference.md) の残り。SFの違いだけの効果を、強さをそろえて調べる
 - 日付: 未実施 / 状態: 準備だけ完了。プログラムは偽のドングルで確認した
 - 条件: 2台目→1台目がSF9/125kHzで20バイト。4台目がじゃま役。すべてCH0、Strict Mode、`0x0A`=`60`
-- 測り方: `measure/sf_overlap.rb` (1回約1分)、設定は `setup/radio_config.rb`
+- 測り方: `measure/sf_overlap.rb` (1回約1分)、設定は `e220 config`
 
 ## 方法
 | 実行 | じゃま役 | じゃま役の電波 (計算) | 送信側の電波 (計算) |
@@ -20,16 +20,16 @@
 ## 手順
 スイッチ1 = M0、2 = M1。スイッチの操作は4回、元に戻すまでなら8回。
 
-1. `home.rb`、`listen.rb` などポートを使うプログラムを止める。Tab5のアプリも止める
+1. `lora0` (`systemctl --user stop lora0`)、`e220 home`、`e220 listen` など、ポートを使うプログラムを止める。Tab5のアプリも止める
 2. 2台目をこのPCに挿す。増えた `/dev/ttyUSB?` が2台目 (下では`/dev/USBx`と書く)。1台目は`ttyUSB0`、4台目は`ttyUSB3`
 3. 3台とも ON・ON のまま、`ruby measure/sf_overlap.rb levels /dev/USBx /dev/ttyUSB0 /dev/ttyUSB3`
 4. 1台目 (受信側) を延長ケーブルなどで離し、「よい」と出る場所を探す。差は3dB以内、強さは-20〜-70dBm。Ctrl-Cで終わる
 5. `ruby measure/sf_overlap.rb same /dev/USBx /dev/ttyUSB0 /dev/ttyUSB3`
 6. **4台目: 1 OFF、2 OFF**。ドングルの位置は動かさない
-7. `ruby setup/radio_config.rb --sf 7 /dev/ttyUSB3`。`OK`を確かめる
+7. `e220 config /dev/ttyUSB3 --sf 7`。`after:`の下がSF7になったのを確かめる
 8. **4台目: 1 ON、2 ON**
 9. `ruby measure/sf_overlap.rb diff /dev/USBx /dev/ttyUSB0 /dev/ttyUSB3`。強さが5と変わっていないか見る
-10. 続けて [10](10-wor.md) へ進む (4台目はSF7のままでよい)。ここで終えるなら、**4台目を 1 OFF、2 OFF** → `ruby setup/radio_config.rb --standard /dev/ttyUSB3` → **1 ON、2 ON**
+10. 続けて [10](10-wor.md) へ進む (4台目はSF7のままでよい)。ここで終えるなら、**4台目を 1 OFF、2 OFF** → `e220 config /dev/ttyUSB3 --standard` → **1 ON、2 ON**
 
 ## 結果
 | じゃま役 | 強さ 送信側 / じゃま役 | 重なった回数 | そのうち届いた数 | じゃまなしの確認 |

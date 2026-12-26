@@ -3,7 +3,7 @@
 - 趣旨: 電池で動かす受信機を作れるか。届く割合、遅れ、返事ができるかを知る
 - 日付: 未実施 / 状態: 準備だけ完了。プログラムは偽のドングルで確認した
 - 条件: 4台目 = WOR送信、1台目 = WOR受信、2台目 = 通常モード。SF9/125kHz、CH0、16バイト、Strict Mode
-- 測り方: `measure/wor.rb` (1回約70秒)、設定は `setup/radio_config.rb`
+- 測り方: `measure/wor.rb` (1回約70秒)、設定は `e220 config`
 
 ## データシートに書いてあること (ver2.0、正誤表)
 | 項目 | 内容 |
@@ -48,11 +48,11 @@
 
 1. [11](11-sf-overlap.md) の手順1と2と同じ準備をする。2台目は最後まで ON・ON
 2. **4台目: 1 OFF、2 OFF。1台目: 1 OFF、2 OFF**
-3. `ruby setup/radio_config.rb --standard --wor 500 /dev/ttyUSB0 /dev/ttyUSB3`。2台とも`OK`を確かめる
+3. `e220 config /dev/ttyUSB0 /dev/ttyUSB3 --standard --wor 500`。2台とも`after:`の下が`wor 500 ms`になったのを確かめる
 4. **4台目: 2 ON** (1はOFFのまま = WOR送信)。**1台目: 1 ON** (2はOFFのまま = WOR受信)
 5. `ruby measure/wor.rb 500`
 6. **4台目: 2 OFF。1台目: 1 OFF** (2台とも OFF・OFF)
-7. `ruby setup/radio_config.rb --standard /dev/ttyUSB0 /dev/ttyUSB3` (周期2000ms)
+7. `e220 config /dev/ttyUSB0 /dev/ttyUSB3 --standard` (周期2000ms)
 8. **4台目: 2 ON。1台目: 1 ON**
 9. `ruby measure/wor.rb 2000`
 10. **4台目: 1 ON。1台目: 2 ON**。これで全部 ON・ON、標準設定

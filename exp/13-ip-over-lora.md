@@ -105,13 +105,33 @@ rm ~/.local/bin/e220 ~/.config/systemd/user/lora0.service ~/.config/lora0.conf
 
 新しい版に替えるときは、`cargo build` と2つの `install` のあと、`systemctl --user daemon-reload` と `systemctl --user restart lora0`。
 
-## home.rb と同時に使う
-`lora0` が動いている間、ドングルは `e220 net` が握っている。IP以外のパケットは `$XDG_RUNTIME_DIR/lora0-raw` に流れるので、`home.rb` や `listen.rb` には、`/dev/ttyUSB…` の代わりにこれを渡す。
+## e220 home と同時に使う
+`lora0` が動いている間、ドングルは `e220 net` が握っている。IP以外のパケットは `$XDG_RUNTIME_DIR/lora0-raw` に流れるので、`e220 home` や `e220 listen` には、`/dev/ttyUSB…` の代わりにこれを渡す。
 ```sh
-ruby home.rb $XDG_RUNTIME_DIR/lora0-raw 1
+e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1
 ```
 - 一度に使えるプログラムは1つ
-- `home.rb` の返事はIPより先に送る。Tab5は2秒しか待たないため
+- `e220 home` の返事はIPより先に送る。Tab5は2秒しか待たないため
 - 文字はCoAPで送り、届かなければ預かる ([14](14-coap.md))
 - 混雑の問い合わせには、IPを10秒以上使っていないときだけ答える。問い合わせると、受信中のパケットを失うことがあるため
+- 上の実験をしたときの `home.rb` は、`e220 home` の元になったRuby版
 - `measure/` のスクリプトは、`systemctl --user stop lora0` で止めてからドングルで直接使う
+
+### 返事役も常設する
+`e220 home` をサービスにすると、ログイン中はいつでも返事をし、文字を預かる。`lora0.conf` の `ADDRESS` を使う。記録の場所は `~/work/lora-e220/logs` なので、違うなら `lora-home.service` を直す。
+```sh
+install -Dm755 target/release/e220 ~/.local/bin/e220
+install -Dm644 lora-home.service ~/.config/systemd/user/lora-home.service
+systemctl --user daemon-reload
+systemctl --user enable --now lora-home
+```
+`lora0-raw` を使えるのは1つだけなので、端末で `e220 home` を動かすときは `systemctl --user stop lora-home` で止める。サービスのまま文字を送り、受けたものを見るには:
+```sh
+echo こんにちは > $XDG_RUNTIME_DIR/lora-home/say
+journalctl --user -fu lora-home
+```
+元に戻す:
+```sh
+systemctl --user disable --now lora-home
+rm ~/.config/systemd/user/lora-home.service
+```

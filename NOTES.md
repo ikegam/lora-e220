@@ -26,7 +26,8 @@
 - 元の設定 (4台共通): `00 00 70 01 0f 43` (backup/ に保存)
 - 実験用: `00 <番号> f0 21 00 c3`
   - UART 115200 / SF9 BW125 / 200バイト / 環境ノイズRSSI有効 / 13dBm / CH0 (920.6MHz) / RSSI付加 / 固定送信 / WOR 2000ms
-- 暗号キー (0x06-07) は読み出せない。未変更
+- 暗号キー (0x06-07) は読み出せない。未変更 (0のまま)。4台とも同じでないと通じない
+- 個体番号 (0xE0-0xEF、16バイト) は自由に使える。`e220 config PORT --tag 名前` で名札にできる
 
 - 4台とも同じ (番号だけが違う)。Strict Mode: `0x09`=`6c`、`0x0A`=`60` (混んでいたら約100msで送信をやめる)
 
@@ -38,35 +39,33 @@
 - CH340のUSBパケットは32バイト。長さが32の倍数だと終わりの印が来ない。USBを直接扱う側は、1回32バイトで受ける ([13](exp/13-ip-over-lora.md))
 - 受信中に環境ノイズ (`C0 C1 C2 C3`) を問い合わせると、受信中のデータが失われる
 
-## スクリプト
-このフォルダで `ruby setup/who.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
+## プログラム
+使い分け: ソフトはRust (`e220/`)、処理のあるスクリプトはRuby (`*.rb`)、コマンドを並べるだけならシェルスクリプト。
 
-| 場所 | 用途 | DIP |
+### `e220` コマンド (Rust)
+ドングルを使うものは、全部これに入っている。作り方と使い方は [e220/README.md](e220/README.md)、一覧は引数なしの `e220`。
+
+| コマンド | 用途 | DIP |
 |---|---|---|
-| 直下 | 距離試験で毎回使うもの | ON・ON (通常モード) |
-| `setup/` | ドングルの設定を読み書きする | **OFF・OFF** (設定モード) |
-| `measure/` | 特性を測る | ON・ON (通常モード) |
-| `lib/`、`test/` | 共通処理とテスト | - |
+| `e220 home PORT --address 番号` | 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る | ON・ON |
+| `e220 listen PORT...` | 家側の聞き役。受けたものを記録するだけ | ON・ON |
+| `e220 coap get\|post 相手/場所 [文字]` | `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md)) | ON・ON |
+| `e220 net` | `lora0` を動かす。ふだんはサービスにしておく ([exp/13](exp/13-ip-over-lora.md)) | ON・ON |
+| `e220 info all` | つないだ全部の番号と設定を表示 | **OFF・OFF** |
+| `e220 config all --standard` | つないだ全部に今の標準設定を書く。番号は変えない | **OFF・OFF** |
+| `e220 config PORT --sf 7 --power 5` など | 指定した項目だけを変える | **OFF・OFF** |
+| `e220 config scan --save backup` | 挿したドングルの設定を、順に保存する | **OFF・OFF** |
 
-ドングルのポートを使うものは、同じポートを使う `home.rb` や `listen.rb` を止めてから動かす。
+記録は `--logs` のフォルダに書く。省くと、今いるフォルダの `logs/` (あるときだけ) に書くので、このフォルダで実行する。
 
-### 直下
-- `home.rb PORT 番号` 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る
-- `listen.rb PORT...` 家側の聞き役。受けたものを記録するだけ
-- `coap.rb get|post 相手/場所 [文字]` `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md))
+### 直下のRuby
+このフォルダで `ruby watch.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
 - `watch.rb [ほかのPC...]` 受信状況を1画面に表示 (記録を読むだけ)
 - `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
 
-### setup/
-- `config_all.rb` つないだ全部に今の標準設定を書く。**普段はこれを使う**
-- `who.rb` つながっているドングルの番号と設定を表示。Strict Modeのドングル (今の4台) では使えない
-- `configure.rb PORT 番号 [REG0] [CH]` 1台に番号と設定を書く。同じくStrict Modeでは使えない
-- `radio_config.rb` SF、出力、WORの周期だけを変える
-- `strict.rb PORT on|off` Strict Modeの切り替え。[08](exp/08-strict-mode.md) の注意を読むこと
-- `probe_lines.rb` DTR/RTSの配線確認 ([00](exp/00-mode-control.md))
-- `scan_all.rb`、`wait_config.rb` 最初の設定のバックアップに使ったもの
-
 ### measure/
+特性を測ったときのRubyスクリプト。実験の記録として残す。DIPはON・ON (`probe_lines.rb` だけOFF・OFF)。ドングルのポートを直接使うので、`lora0` や `e220 home` を止めてから動かす。
+- `probe_lines.rb` DTR/RTSの配線確認 ([00](exp/00-mode-control.md))
 - `ident.rb` どのポートが何台目かを通信で調べる
 - `link_test.rb` 2台の間の双方向の通信テスト ([01](exp/01-speed.md))
 - `interference.rb`、`overlap.rb` チャンネルずらしと混信 ([02](exp/02-channel-offset.md)、[03](exp/03-interference.md))
@@ -78,9 +77,8 @@
 - `wor.rb`、`sf_overlap.rb` 省電力受信と、違うSFの混信 ([10](exp/10-wor.md)、[11](exp/11-sf-overlap.md))
 
 ### 共通
-- `lib/e220.rb` シリアル通信とE220の共通処理。`lib/lora_packet.rb` 電文、`lib/lora_chat.rb` メッセージの再送と重複の判定
-- `ruby test/run.rb` 全テスト (ドングルは不要)
-- `e220/` RustのドライバとCLI。LinuxとTab5で共用
+- `lib/` measure/と地図が使う共通処理。`e220.rb` シリアル通信、`lora_packet.rb` と `strict_frame.rb` 電文、`range_log.rb` 記録の読み込み
+- テスト (ドングルは不要): `ruby test/run.rb` と、`e220/` で `cargo test`。前者は、Rubyの電文とRustの `e220 home` が話せることも確かめる
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

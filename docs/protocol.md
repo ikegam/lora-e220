@@ -69,12 +69,12 @@ ACK  (1→3、連番 abcd、RSSI -57dBm、
 本文には制御文字も入りうる。端末に出す前に取り除くこと。
 
 ## CoAP
-`lora0` の上では、文字をCoAP (RFC 7252、UDP 5683番) で送る。実験は [exp/14](../exp/14-coap.md)。Tab5側と共通の実装は `e220/src/coap.rs`、家側は `lib/coap.rb` と `lib/mailbox.rb`。
+`lora0` の上では、文字をCoAP (RFC 7252、UDP 5683番) で送る。実験は [exp/14](../exp/14-coap.md)。実装は `e220/src/coap.rs` (Tab5と家で共通) と、家側の `e220/src/bin/e220/home/`。
 
 | 場所 | 方法 | 中身 |
 |---|---|---|
 | `/msg` (両方) | POST | 文字を渡す。返事は 2.04 |
-| `/status` (Tab5) | GET | `rssi=-32 waiting=0 uptime=123` (最後のpongの強さ、預かっている数、起動からの秒) |
+| `/status` (両方) | GET | `rssi=-32 waiting=0 uptime=123` (最後のpong、家では最後のpingの強さ、預かっている数、起動からの秒) |
 | `/.well-known/core` (両方) | GET | 一覧 |
 
 POSTの中身は、Content-Formatで2通り。

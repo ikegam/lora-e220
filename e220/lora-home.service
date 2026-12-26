@@ -2,8 +2,9 @@
 # A message can be sent with:  echo こんにちは > $XDG_RUNTIME_DIR/lora-home/say
 [Unit]
 Description=Answers pings and keeps messages over LoRa
+# Comes and goes with lora0.
+BindsTo=lora0.service
 After=lora0.service
-Wants=lora0.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -17,4 +18,4 @@ Restart=always
 RestartSec=5
 
 [Install]
-WantedBy=default.target
+WantedBy=lora0.service

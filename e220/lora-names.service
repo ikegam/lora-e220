@@ -1,6 +1,9 @@
 # Names for the stations, told only to this PC and its LAN, never sent over LoRa.
 [Unit]
 Description=Names of the LoRa stations (*-lora.local)
+# Comes and goes with lora0.
+BindsTo=lora0.service
+After=lora0.service
 StartLimitIntervalSec=0
 
 [Service]
@@ -13,4 +16,4 @@ Restart=always
 RestartSec=10
 
 [Install]
-WantedBy=default.target
+WantedBy=lora0.service

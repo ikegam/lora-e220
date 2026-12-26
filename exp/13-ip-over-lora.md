@@ -65,31 +65,40 @@ CH340のUSBパケットは32バイト。長さがちょうど32の倍数だと�
 - **受けるのは、pingと許可したポート (標準は5000番と、CoAPの5683番) だけ。** LoRaには暗号も送信者の確認もなく、近くの誰でも送れるため。ブロードキャストやマルチキャストも電波に出さない
 
 ## 常設のしかた
-sudoは要らない。インターフェースはNetworkManagerが作り、中身はユーザーのサービスが運ぶ (ログイン中に動く)。`nmcli` は、そのPCの画面の前の端末で実行する。ssh越しだと断られる。
+sudoは要らない。インターフェースはNetworkManagerが作り、中身はユーザーのサービスが運ぶ。ログイン中、ドングルを挿すとサービスとインターフェースが動きだし、抜くと両方とも止まる。`nmcli` は、そのPCの画面の前の端末で実行する。ssh越しだと断られる。
 
-`N` はドングルのアドレス。`PORT` は `ls /dev/serial/by-path/` で調べる。挿す場所を変えたら書き直す。
+`N` はドングルのアドレス。`PORT` は `ls /dev/serial/by-id/` で調べる。この名前なら、どのUSBの口に挿しても動く。ただし、ドングルに固有の番号がないので、同じCH340の機器を2つ挿すと区別できない。そのときは `/dev/serial/by-path/` の名前で口を決める。
 
 ```sh
 cd e220
 N=1
-PORT=/dev/serial/by-path/...
+PORT=/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
 
 cargo build --release
 install -Dm755 target/release/e220 ~/.local/bin/e220
 install -Dm644 lora0.service ~/.config/systemd/user/lora0.service
 printf 'PORT=%s\nADDRESS=%s\n' "$PORT" "$N" > ~/.config/lora0.conf
 
-nmcli connection add type tun con-name lora0 ifname lora0 mode tun owner "$(id -u)" \
+# このドングルの抜き挿しに合わせて動かす
+DEVICE=$(systemd-escape -p --suffix=device "$PORT")
+mkdir -p ~/.config/systemd/user/lora0.service.d
+printf '[Unit]\nBindsTo=%s\nAfter=%s\n\n[Install]\nWantedBy=%s\n' "$DEVICE" "$DEVICE" "$DEVICE" \
+  > ~/.config/systemd/user/lora0.service.d/port.conf
+
+nmcli connection add type tun con-name lora0 ifname lora0 mode tun owner "$(id -u)" autoconnect no \
   ipv4.method manual ipv4.addresses "10.220.0.$N/24" ipv4.never-default yes \
   ipv4.routes "10.220.0.0/24 mtu=570" ipv4.route-metric 50 \
   link.tx-queue-length 5 ipv6.method disabled
 
 systemctl --user daemon-reload
-systemctl --user enable --now lora0
+systemctl --user enable --now lora0   # ドングルを挿した状態で
 ```
+`PORT` を変えるときは、`systemctl --user disable --now lora0` のあと、`lora0.conf` と `port.conf` を作り直して、もう一度 `enable --now` する。
+
+以前の版 (ログイン中ずっと動く) から替えるときは、先に `systemctl --user disable --now lora0 lora-names lora-home` で止め (入れていないものは省く)、サービスのファイルを入れ直して `port.conf` を作る。接続は `nmcli connection modify lora0 connection.autoconnect no` で直す。
 
 ### 名前
-mDNSはLoRaに流さない (全員に聞いて全員が答えるので、1kbpsでは重い)。代わりに、`avahi-publish` で各PCに名前を登録する。電波は使わない。`ping -i 3 tab5-lora.local` のように使える。台数や名前が違うときは `lora-names.service` を直す。
+mDNSはLoRaに流さない (全員に聞いて全員が答えるので、1kbpsでは重い)。代わりに、`avahi-publish` で各PCに名前を登録する。電波は使わない。`ping -i 3 tab5-lora.local` のように使える。`lora0` と一緒に動き、一緒に止まる。台数や名前が違うときは `lora-names.service` を直す。
 ```sh
 install -Dm644 lora-names.service ~/.config/systemd/user/lora-names.service
 systemctl --user daemon-reload
@@ -100,7 +109,7 @@ systemctl --user enable --now lora-names
 ```sh
 systemctl --user disable --now lora0
 nmcli connection delete lora0
-rm ~/.local/bin/e220 ~/.config/systemd/user/lora0.service ~/.config/lora0.conf
+rm -r ~/.local/bin/e220 ~/.config/systemd/user/lora0.service{,.d} ~/.config/lora0.conf
 ```
 
 新しい版に替えるときは、`cargo build` と2つの `install` のあと、`systemctl --user daemon-reload` と `systemctl --user restart lora0`。
@@ -118,7 +127,7 @@ e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1
 - `measure/` のスクリプトは、`systemctl --user stop lora0` で止めてからドングルで直接使う
 
 ### 返事役も常設する
-`e220 home` をサービスにすると、ログイン中はいつでも返事をし、文字を預かる。`lora0.conf` の `ADDRESS` を使う。記録の場所は `~/work/lora-e220/logs` なので、違うなら `lora-home.service` を直す。
+`e220 home` をサービスにすると、`lora0` が動いている間はいつでも返事をし、文字を預かる。`lora0.conf` の `ADDRESS` を使う。記録の場所は `~/work/lora-e220/logs` なので、違うなら `lora-home.service` を直す。
 ```sh
 install -Dm755 target/release/e220 ~/.local/bin/e220
 install -Dm644 lora-home.service ~/.config/systemd/user/lora-home.service

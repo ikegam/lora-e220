@@ -115,6 +115,17 @@ impl Session {
         self.modem.send(now, target, &ping).is_ok()
     }
 
+    /// Sends a beacon to everyone; `loraping --listen` counts them. False if it
+    /// is too early for another packet.
+    pub fn beacon(&mut self, now: u64, value: u8, seq: u16) -> bool {
+        let target = Target::Address {
+            address: BROADCAST,
+            channel: self.modem.config().channel,
+        };
+        let beacon = Beacon { value, seq }.encode();
+        self.modem.send(now, target, &beacon).is_ok()
+    }
+
     /// Call after `arrived`, and every 50 ms or so.
     pub fn poll(&mut self, now: u64) -> Option<Shown> {
         loop {
@@ -265,6 +276,12 @@ pub extern "C" fn ping(now: f64, from: u32, to: u32, seq: u32, unix: u32) -> u32
     page(|p| p.session.ping(now as u64, from as u8, to as u8, seq as u16, unix) as u32)
 }
 
+/// 1 if the beacon is on its way, 0 if it is too early for one.
+#[no_mangle]
+pub extern "C" fn beacon(now: f64, value: u32, seq: u32) -> u32 {
+    page(|p| p.session.beacon(now as u64, value as u8, seq as u16) as u32)
+}
+
 /// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
 /// the noise. 3: the modem doesn't answer. 4: beacon, the text is its value
 /// and number, `level` as for 1. 5: answer to a ping, the text is who sent it,
@@ -360,6 +377,15 @@ mod tests {
         // Damaged: only its bytes are shown.
         s.arrived(&delivered(&hex("56 96 12 35 0f 3d")));
         assert_eq!(texts(&mut s, 1), ["6バイト: 56 96 12 35 0f 3d"]);
+    }
+
+    #[test]
+    fn sends_a_beacon() {
+        let mut s = Session::new();
+        assert!(s.beacon(0, 9, 0x1234));
+        assert_eq!(s.to_send(), Some(hex("ff ff 00 56 96 12 34 0f 3d")));
+        assert!(!s.beacon(100, 9, 0x1235), "the first is still on the air");
+        assert!(s.beacon(2000, 9, 0x1235));
     }
 
     #[test]

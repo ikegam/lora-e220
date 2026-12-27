@@ -32,6 +32,23 @@ export class Beacons {
   }
 }
 
+// When to send which beacon, as `e220 beacon send` does.
+export class Sender {
+  sent = 0;
+  seq = Math.floor(Math.random() * 0x10000);
+  #next = 0;
+  constructor(random = Math.random) { this.random = random; }
+
+  due(now) { return now >= this.#next; }
+  done(now) {
+    this.sent++;
+    this.#next = now + PERIOD_MS * (0.9 + 0.2 * this.random());
+    const seq = this.seq;
+    this.seq = (seq + 1) & 0xffff;
+    return seq;
+  }
+}
+
 const COLUMNS = {
   unix_ms: r => r.at, time: r => new Date(r.at).toISOString(), kind: r => r.kind, rssi_dbm: r => r.rssi,
   value: r => r.value, seq: r => r.seq, lat: r => r.lat, lon: r => r.lon,

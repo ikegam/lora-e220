@@ -22,7 +22,7 @@ li{border-top:1px solid #8886;padding:8px 0}
 .error{color:light-dark(#b00020,#ff8a80)}
 </style>
 <h1>LoRa受信</h1>
-<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波を出すのはpingのときだけです。使う間は、この画面を開いたままにしてください。</p>
+<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波を出すのは、ビーコンを送る間と、pingのときだけです。使う間は、この画面を開いたままにしてください。</p>
 <button id="connect">ドングルをつなぐ</button>
 <p id="state" role="status">まだつないでいません</p>
 <div id="beacon">
@@ -32,6 +32,9 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="rssi">--- dBm</p>
 <p id="total"></p>
 </div>
+<h2>ビーコンを送る</h2>
+<p><label><input id="send" type="checkbox"> 2秒おきに送る</label></p>
+<p id="sending" role="status">受ける側は、家のPCの e220 loraping --listen</p>
 <h2>loraping</h2>
 <p><label>自分の番号 <input id="me" type="number" min="1" max="254" inputmode="numeric"></label>
 <label>相手 <input id="peer" type="number" min="1" max="254" inputmode="numeric"></label></p>
@@ -46,8 +49,8 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="saving" role="status"></p>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, choose, load } from './lora.js?3';
-import { Beacons, Pings, Store, csv } from './track.js?3';
+import { Dongle, choose, load } from './lora.js?4';
+import { Beacons, Pings, Sender, Store, csv } from './track.js?4';
 const rust = load();
 const store = Store.open();
 const $ = id => document.getElementById(id);
@@ -143,6 +146,24 @@ for (const id of ['me', 'peer']) {
   try { $(id).value = localStorage.getItem(`lora-${id}`) ?? ''; } catch { /* not kept then */ }
   $(id).onchange = () => { try { localStorage.setItem(`lora-${id}`, $(id).value); } catch { /* same */ } };
 }
+
+// The value is our own number, so that the other side can tell who sends.
+const sender = new Sender();
+setInterval(() => {
+  const now = performance.now();
+  if (!$('send').checked || !port || $('ping').disabled || pings.waiting || !sender.due(now)) return;
+  const me = $('me').valueAsNumber;
+  if (!Number.isInteger(me) || me < 1 || me > 15) {
+    $('send').checked = false;
+    $('sending').textContent = '下の「自分の番号」に、1〜15の数を入れてください'; $('sending').className = 'error';
+    return;
+  }
+  if (!port.beacon(me, sender.seq)) return;
+  const seq = sender.done(now);
+  $('sending').textContent = `${sender.sent}個 送信、最後は 値${me} #${seq}`; $('sending').className = '';
+  note(`ビーコンを送信 値${me} #${seq}`);
+  keep('beacon-sent', { value: me, seq });
+}, 100);
 
 async function run(link) {
   port = new Dongle(link, await rust);

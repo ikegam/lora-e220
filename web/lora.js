@@ -98,6 +98,9 @@ export class Dongle {
     return this.rust.ping(performance.now(), from, to, seq, Math.floor(Date.now() / 1000)) === 1;
   }
 
+  // To everyone, without an answer. False: too early for another one.
+  beacon(value, seq) { return this.rust.beacon(performance.now(), value, seq) === 1; }
+
   async #receive(show) {
     for (;;) {
       const bytes = await this.link.read();

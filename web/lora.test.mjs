@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Dongle, UsbLink, SerialLink, choose } from './lora.js';
-import { Beacons, Pings, csv } from './track.js';
+import { Beacons, Pings, Sender, csv } from './track.js';
 
 const hex = s => s.trim().split(/\s+/).map(x => parseInt(x, 16));
 const frame = body => { const f = [body.length + 1, ...body]; return [...f, f.reduce((a, b) => a ^ b)]; };
@@ -58,6 +58,15 @@ test('how many beacons arrive', () => {
   assert.deepEqual([b.received, b.missed], [31, 9]);
   b.add(80000, 40000); // the sender was started again
   assert.deepEqual([b.received, b.missed], [32, 9]);
+});
+
+test('when to send a beacon', () => {
+  const s = new Sender(() => 0.5);
+  s.seq = 0xffff;
+  assert.ok(s.due(0));
+  assert.equal(s.done(1000), 0xffff);
+  assert.ok(!s.due(2999) && s.due(3001));
+  assert.deepEqual([s.done(3001), s.sent], [0, 2]);
 });
 
 test('the record as CSV', () => {

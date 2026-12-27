@@ -36,7 +36,7 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="saving" role="status"></p>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, choose, load } from './lora.js';
+import { Dongle, choose, load } from './lora.js?2';
 import { Beacons, Store, csv } from './track.js';
 const rust = load();
 const store = Store.open();
@@ -107,9 +107,11 @@ async function run(link) {
   watchPlace();
   navigator.storage?.persist?.().catch(() => {});
   keep('start');
+  let silent = false;
   await port.run((kind, text, level) => {
     if (kind === 2) return state(`受信中。まわりの雑音 ${level}dBm`);
-    if (kind === 3) return state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true);
+    if (kind === 3) { silent = true; return state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true); }
+    if (silent) { silent = false; state('受信中'); } // only its answer was lost
     const rssi = level || null; // 0: too close to measure
     $('count').textContent = ++count;
     if (kind === 4) {

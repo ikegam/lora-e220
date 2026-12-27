@@ -4,7 +4,8 @@ const ID = { vendorId: 0x1a86, productId: 0x7523 };
 const TICK_MS = 50;
 
 export async function load(url = new URL('e220.wasm', import.meta.url)) {
-  const bytes = await (await fetch(url)).arrayBuffer();
+  // no-cache: asks whether it changed. An old one does not go with a new page.
+  const bytes = await (await fetch(url, { cache: 'no-cache' })).arrayBuffer();
   return (await WebAssembly.instantiate(bytes)).instance.exports;
 }
 

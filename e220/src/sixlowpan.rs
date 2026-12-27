@@ -40,6 +40,11 @@ pub fn address(station: u8) -> Address {
     with(PREFIX, [0, 0, 0, 0xFF, 0xFE, 0, 0, station])
 }
 
+/// The address of `station` that is only good on the link.
+pub fn link_local(station: u8) -> Address {
+    with(LINK_LOCAL, [0, 0, 0, 0xFF, 0xFE, 0, 0, station])
+}
+
 fn with(prefix: [u8; 8], id: [u8; 8]) -> Address {
     let mut a = [0; 16];
     a[..8].copy_from_slice(&prefix);
@@ -121,14 +126,31 @@ pub fn datagram(packet: &[u8]) -> Option<(u16, u16, &[u8])> {
 
 /// The answer to a ping, if `packet` is one and undamaged.
 pub fn echo_reply(packet: &[u8]) -> Option<Vec<u8>> {
+    let to = Ipv6::parse(packet)?.destination;
+    (to[0] != 0xFF).then(|| echo_reply_from(packet, to))?
+}
+
+/// Whether `packet` is a ping to all stations, `ff02::1`.
+pub fn is_ping_to_all(packet: &[u8]) -> bool {
+    let all = |a: Address| a[..2] == [0xFF, 2] && a[2..15] == [0; 13] && a[15] == 1;
+    Ipv6::parse(packet).is_some_and(|p| all(p.destination) && p.protocol == ICMP && p.data.first() == Some(&128))
+}
+
+/// The answer of `station` to a ping to all.
+pub fn answer_to_all(packet: &[u8], station: u8) -> Option<Vec<u8>> {
+    let local = packet.get(8..16)? == LINK_LOCAL;
+    echo_reply_from(packet, if local { link_local(station) } else { address(station) })
+}
+
+fn echo_reply_from(packet: &[u8], source: Address) -> Option<Vec<u8>> {
     let p = Ipv6::parse(packet)?;
-    if p.protocol != ICMP || p.data.len() < 8 || p.data[..2] != [128, 0] || p.sum() != 0 || p.destination[0] == 0xFF {
+    if p.protocol != ICMP || p.data.len() < 8 || p.data[..2] != [128, 0] || p.sum() != 0 {
         return None;
     }
     let mut data = p.data.to_vec();
     data[0] = 129;
     data[2..4].fill(0);
-    build_summed(ICMP, p.destination, p.source, data, 2)
+    build_summed(ICMP, source, p.source, data, 2)
 }
 
 /// As [`crate::ip::unreachable`].
@@ -753,5 +775,19 @@ mod tests {
         assert!(matches!(carry(&mut a, &mut b), Heard::Packet { .. }));
         assert!(!Host::new(0, 197).send_udp(3, 1, 2, b""));
         assert!(!a.send_udp(3, 1, 2, &[0; 1300]));
+    }
+
+    #[test]
+    fn pings_to_all() {
+        let mut all = [0; 16];
+        (all[0], all[1], all[15]) = (0xFF, 2, 1);
+        let ping = |to| build_summed(ICMP, link_local(2), to, vec![128, 0, 0, 0, 0, 1, 0, 1], 2).unwrap();
+        assert!(is_ping_to_all(&ping(all)) && !is_ping_to_all(&ping(address(1))));
+        assert_eq!(echo_reply(&ping(all)), None);
+        let answer = answer_to_all(&ping(all), 3).unwrap();
+        let a = Ipv6::parse(&answer).unwrap();
+        assert_eq!((a.source, a.destination, a.data[0], a.sum()), (link_local(3), link_local(2), 129, 0));
+        all[15] = 2;
+        assert!(!is_ping_to_all(&ping(all)));
     }
 }

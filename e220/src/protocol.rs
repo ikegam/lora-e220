@@ -40,6 +40,16 @@ pub const LEN: usize = 16;
 pub const SHORT_KNOWN: u16 = 0xCA01;
 /// The same, and IPv6 as [`crate::sixlowpan`] makes it.
 pub const SIX_KNOWN: u16 = 0xCA02;
+/// As the destination of a ping: whoever hears it answers, in turn.
+pub const EVERYONE: u8 = 255;
+/// All answers to a ping to everyone are in by then.
+pub const EVERYONE_MS: u64 = 3500;
+
+/// How long station `me` waits before it answers a ping to everyone. An answer
+/// takes 0.4 s (SF9), and those of six stations must not meet.
+pub fn turn_ms(me: u8) -> u64 {
+    50 + me.wrapping_sub(1) as u64 % 6 * 500
+}
 pub const VERSION: u8 = 1;
 /// The first byte can't be a real RSSI: it would mean -180 dBm. That tells a
 /// packet whose RSSI byte got lost from the start of the next one.

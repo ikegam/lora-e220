@@ -6,7 +6,7 @@
 use e220::beacon::Beacon;
 use e220::coap::{self, Answer, Exchange, Handled, Post, Server};
 use e220::ip::{Assembler, Piece};
-use e220::protocol::{split_rssi, Decoder, Kind, Packet, Rx, SIX_KNOWN};
+use e220::protocol::{split_rssi, turn_ms, Decoder, Kind, Packet, Rx, EVERYONE, SIX_KNOWN};
 use e220::sixlowpan::{self, Heard, Host};
 use e220::{Config, Event, MayLosePacket, Modem, Target, Transport, BROADCAST, GAP_MS};
 use std::cell::RefCell;
@@ -91,7 +91,7 @@ pub struct Session {
     server: Server,
     message: Option<(u8, Exchange)>,
     /// Answers to pings below IP.
-    pongs: VecDeque<Packet>,
+    pongs: VecDeque<(u64, Packet)>,
     /// Not before: the other side may still be sending.
     send_at: u64,
 }
@@ -187,7 +187,7 @@ impl Session {
         }
         let channel = self.modem.config().channel;
         let target = |to: u8| Target::Address { address: to as u16, channel };
-        if let Some(p) = self.pongs.front() {
+        if let Some((_, p)) = self.pongs.front().filter(|p| now >= p.0) {
             if self.modem.send(now, target(p.to), &p.encode()).is_ok() {
                 self.pongs.pop_front();
             }
@@ -223,10 +223,13 @@ impl Session {
         let (text, rssi) = match item {
             Rx::Packet(pong, rssi) if pong.kind == Kind::Pong => return Shown::Pong { pong, rssi },
             Rx::Packet(p, rssi) => {
-                if p.kind == Kind::Ping && p.to == self.host.me() && self.pongs.len() < 4 {
+                let (me, all) = (self.host.me(), p.to == EVERYONE);
+                if p.kind == Kind::Ping && me != 0 && (p.to == me || all) && self.pongs.len() < 4 {
                     // Says that we know IPv6, to those who ask.
                     let home_count = if p.home_count == SIX_KNOWN { SIX_KNOWN } else { 0 };
-                    self.pongs.push_back(Packet { kind: Kind::Pong, from: p.to, to: p.from, home_rssi: rssi, home_count, ..p });
+                    let due = if all { now + turn_ms(me) } else { now };
+                    let pong = Packet { kind: Kind::Pong, from: me, to: p.from, home_rssi: rssi, home_count, ..p };
+                    self.pongs.push_back((due, pong));
                 }
                 let what = match p.kind {
                     Kind::Ping => "ping",

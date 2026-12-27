@@ -24,7 +24,7 @@ printf '[Unit]\nBindsTo=%s\nAfter=%s\n\n[Install]\nWantedBy=%s\n' "$device" "$de
   > "$units/lora0.service.d/port.conf"
 # The IPv6 address follows from the number (src/sixlowpan.rs).
 nmcli connection modify lora0 connection.autoconnect no \
-  ipv6.method manual ipv6.addresses "$(printf 'fd0a:dc00:e220::ff:fe00:%x/64' "$ADDRESS")" \
+  ipv6.method manual ipv6.addresses "$(printf 'fd0a:dc00:e220::ff:fe00:%x/64,fe80::ff:fe00:%x/64' "$ADDRESS" "$ADDRESS")" \
   ipv6.routes "fd0a:dc00:e220::/64 mtu=1280" ipv6.route-metric 50 ipv6.never-default yes ||
   echo "nmcli was refused: run this at the computer itself, not over ssh" >&2
 

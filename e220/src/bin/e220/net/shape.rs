@@ -14,7 +14,7 @@ use std::collections::{HashMap, VecDeque};
 use coap_lite::{CoapOption, MessageClass, MessageType, Packet as Coap, RequestType, ResponseType};
 use e220::coap::PORT;
 use e220::ip::{self, datagram, echo_reply, is_connect, is_echo_request, udp_packet, unreachable};
-use e220::protocol::{Packet, SHORT_KNOWN, SIX_KNOWN};
+use e220::protocol::{Packet, EVERYONE, EVERYONE_MS, SHORT_KNOWN, SIX_KNOWN};
 use e220::sixlowpan;
 
 use super::l2::WAIT_MS;
@@ -113,6 +113,10 @@ pub struct Shaper {
     /// GETs on their way: message number and port of the program.
     asked: VecDeque<(u16, u16, Question)>,
     cache: VecDeque<(Question, Coap, u64)>,
+    /// Pings to all stations: those that wait for their round, and the round
+    /// that is out: number, when, and its pings.
+    all: Vec<Vec<u8>>,
+    round: Option<(u16, u64, Vec<Vec<u8>>)>,
 }
 
 fn options(p: &Coap) -> Vec<(u16, Vec<u8>)> {
@@ -121,7 +125,15 @@ fn options(p: &Coap) -> Vec<(u16, Vec<u8>)> {
 
 impl Shaper {
     pub fn new(seq: u16) -> Self {
-        Self { peers: HashMap::new(), seq, ready: VecDeque::new(), asked: VecDeque::new(), cache: VecDeque::new() }
+        Self {
+            peers: HashMap::new(),
+            seq,
+            ready: VecDeque::new(),
+            asked: VecDeque::new(),
+            cache: VecDeque::new(),
+            all: vec![],
+            round: None,
+        }
     }
 
     fn peer(&mut self, station: u8) -> &mut Peer {
@@ -179,8 +191,19 @@ impl Shaper {
         Some(Action::Send(to, packet))
     }
 
+    /// A ping from the computer to all stations. One of ours goes out for it,
+    /// and each station that answers gives an answer.
+    pub fn ping_all(&mut self, packet: Vec<u8>) {
+        if self.all.len() < MAX_WAITING {
+            self.all.push(packet);
+        }
+    }
+
     /// Our next ping: to whom, and its number.
     pub fn ping(&self) -> Option<(u8, u16)> {
+        if !self.all.is_empty() && self.round.is_none() {
+            return Some((EVERYONE, self.seq));
+        }
         self.peers.iter().find_map(|(&to, p)| match p.out {
             Out::Ping(seq, None) => Some((to, seq)),
             _ => None,
@@ -188,6 +211,11 @@ impl Shaper {
     }
 
     pub fn ping_sent(&mut self, to: u8, t: u64) {
+        if to == EVERYONE {
+            self.round = Some((self.seq, t, std::mem::take(&mut self.all)));
+            self.seq = self.seq.wrapping_add(1);
+            return;
+        }
         if let Out::Ping(_, at) = &mut self.peer(to).out {
             *at = Some(t);
         }
@@ -231,6 +259,9 @@ impl Shaper {
             let parked: Vec<_> = peer.parked.drain(..).map(|b| Action::Send(p.from, b)).collect();
             self.ready.extend(answers.into_iter().chain(parked));
         }
+        if let Some((_, _, pings)) = self.round.as_ref().filter(|r| six && r.0 == p.seq) {
+            self.ready.extend(pings.iter().filter_map(|b| sixlowpan::answer_to_all(b, p.from)).map(Action::Answer));
+        }
     }
 
     /// An IP packet that goes to the computer.
@@ -252,6 +283,7 @@ impl Shaper {
 
     /// Gives up what has waited too long.
     pub fn tick(&mut self, t: u64) {
+        self.round.take_if(|r| t >= r.1 + EVERYONE_MS);
         for (&to, peer) in &mut self.peers {
             match peer.out {
                 Out::Ping(_, Some(at)) if t >= at + WAIT_MS => {
@@ -301,7 +333,11 @@ impl Shaper {
             Out::Ping(_, Some(at)) => Some(at + WAIT_MS),
             Out::Ip(at) => Some(at + IP_WAIT_MS),
         };
-        self.peers.values().filter_map(of).min()
+        let all = match &self.round {
+            Some(r) => Some(r.1 + EVERYONE_MS),
+            None => (!self.all.is_empty()).then_some(0),
+        };
+        self.peers.values().filter_map(of).chain(all).min()
     }
 
     fn cached(&mut self, t: u64, to: u8, packet: &[u8]) -> Option<Vec<u8>> {
@@ -526,5 +562,40 @@ mod tests {
         // Its own IPv6 packet says enough.
         s.incoming(WAIT_MS, 1, &udp6((address(1), 1), (address(2), 5000), b"").unwrap());
         assert_eq!(s.outgoing(WAIT_MS, 1, udp.clone()), Some(Action::Send(1, udp)));
+    }
+
+    #[test]
+    fn a_ping_to_all_stations() {
+        let ping = |n: u8| {
+            let mut all = [0; 16];
+            (all[0], all[1], all[15]) = (0xFF, 2, 1);
+            sixlowpan::build(sixlowpan::ICMP, sixlowpan::link_local(2), all, &[128, 0, 0, 0, 0, 1, 0, n]).unwrap()
+        };
+        // A wrong checksum gets no answer, so put in the right one.
+        let good = |n| {
+            let mut p = ping(n);
+            (0..=0xFFFFu16).find(|c| {
+                p[42..44].copy_from_slice(&c.to_be_bytes());
+                sixlowpan::answer_to_all(&p, 1).is_some()
+            });
+            p
+        };
+        let from = |station, seq| Packet { from: station, ..pong(seq, SIX_KNOWN) };
+        let answer = |n, station| Action::Answer(sixlowpan::answer_to_all(&good(n), station).unwrap());
+        let mut s = Shaper::new(7);
+        s.ping_all(good(1));
+        assert_eq!((s.ping(), s.wake()), (Some((EVERYONE, 7)), Some(0)));
+        s.ping_sent(EVERYONE, 0);
+        s.ping_all(good(2));
+        assert_eq!((s.ping(), s.wake()), (None, Some(EVERYONE_MS)));
+        s.pong(&from(1, 7));
+        s.pong(&from(3, 7));
+        assert_eq!(all(&mut s), [answer(1, 1), answer(1, 3)]);
+        s.pong(&Packet { from: 4, ..pong(7, 0) });
+        assert_eq!(all(&mut s), [], "has no IPv6");
+        s.tick(EVERYONE_MS);
+        assert_eq!(s.ping(), Some((EVERYONE, 8)));
+        s.pong(&from(1, 7));
+        assert_eq!(all(&mut s), [], "too late");
     }
 }

@@ -23,7 +23,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 use e220::beacon::{Beacon, MAX};
-use e220::protocol::{Kind, Packet, SHORT_KNOWN, SIX_KNOWN, Text};
+use e220::protocol::{EVERYONE, Kind, Packet, SHORT_KNOWN, SIX_KNOWN, Text, turn_ms};
 use e220::{Frame, BROADCAST};
 
 use super::bench::Run;
@@ -133,6 +133,7 @@ pub struct L2 {
     me: u8,
     socket: Option<(UnixListener, PathBuf)>,
     clients: Vec<Client>,
+    /// When to send each, in that order.
     pongs: VecDeque<(u64, Packet)>,
     /// Pings received.
     count: u16,
@@ -224,7 +225,7 @@ impl L2 {
         if t.to == self.me && self.tell_watchers(&line) {
             let (from, to) = (self.me, t.from);
             let ack = Packet { kind: Kind::Ack, from, to, seq: t.seq, unix: 0, home_rssi: rssi, home_count: 0 };
-            self.pongs.push_back((now, ack));
+            self.pongs.push_front((now, ack));
         }
     }
 
@@ -248,7 +249,8 @@ impl L2 {
     }
 
     pub fn received(&mut self, p: &Packet, rssi: Option<i16>, now: u64) {
-        if p.to != self.me {
+        let everyone = p.to == EVERYONE && p.kind == Kind::Ping;
+        if p.to != self.me && !everyone {
             return;
         }
         match p.kind {
@@ -260,7 +262,9 @@ impl L2 {
                 let known = [SHORT_KNOWN, SIX_KNOWN].contains(&p.home_count);
                 let home_count = if known { p.home_count } else { self.count };
                 let pong = Packet { kind: Kind::Pong, from, to, home_rssi: rssi, home_count, ..*p };
-                self.pongs.push_back((now, pong));
+                let due = if everyone { now + turn_ms(self.me) } else { now };
+                let at = self.pongs.partition_point(|p| p.0 <= due);
+                self.pongs.insert(at, (due, pong));
                 self.tell_watchers(&format!("ping {} {} {} {}", p.from, p.seq, rssi.unwrap_or(0), self.count));
             }
             Kind::Pong => {
@@ -282,7 +286,7 @@ impl L2 {
 
     /// The next answer or ping, with the address it goes to.
     pub fn urgent(&self, now: u64) -> Option<(Item, u16, Vec<u8>)> {
-        if let Some((_, p)) = self.pongs.front() {
+        if let Some((_, p)) = self.pongs.front().filter(|p| now >= p.0) {
             return Some((Item::Pong, p.to as u16, Packet { unix: unix(), ..*p }.encode().to_vec()));
         }
         self.clients.iter().find_map(|c| match &c.job {
@@ -373,9 +377,7 @@ impl L2 {
 
     /// When there is something to do again.
     pub fn wake(&self) -> Option<u64> {
-        if !self.pongs.is_empty() {
-            return Some(0);
-        }
+        let pong = self.pongs.front().map(|p| p.0);
         let of = |c: &Client| match &c.job {
             Some(Job::Ping { waiting: Some(at), .. }) => Some(at + WAIT_MS),
             Some(Job::Ping { count, done, next, .. }) if done < count => Some(*next),
@@ -383,7 +385,7 @@ impl L2 {
             _ => None,
         };
         let noise = self.listening().then_some(self.ask_at);
-        self.clients.iter().filter_map(of).chain(noise).min()
+        self.clients.iter().filter_map(of).chain(noise).chain(pong).min()
     }
 }
 

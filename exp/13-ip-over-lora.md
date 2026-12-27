@@ -89,7 +89,7 @@ nmcli connection add type tun con-name lora0 ifname lora0 mode tun owner "$(id -
   ipv4.method manual ipv4.addresses "10.220.0.$N/24" ipv4.never-default yes \
   ipv4.routes "10.220.0.0/24 mtu=570" ipv4.route-metric 50 \
   link.tx-queue-length 5 \
-  ipv6.method manual ipv6.addresses "$(printf 'fd0a:dc00:e220::ff:fe00:%x/64' "$N")" ipv6.never-default yes \
+  ipv6.method manual ipv6.addresses "$(printf 'fd0a:dc00:e220::ff:fe00:%x/64,fe80::ff:fe00:%x/64' "$N" "$N")" ipv6.never-default yes \
   ipv6.routes "fd0a:dc00:e220::/64 mtu=1280" ipv6.route-metric 50
 
 systemctl --user daemon-reload

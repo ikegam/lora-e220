@@ -12,7 +12,7 @@ use std::os::fd::AsRawFd;
 
 use e220::ip::{self, Assembler, Filter, Piece, Repeats};
 use e220::linux::{wait_any, SerialPort, Tun};
-use e220::protocol::{Kind, Packet, Text, LEN};
+use e220::protocol::{EVERYONE, EVERYONE_MS, Kind, LEN, Packet, Text};
 use e220::sixlowpan;
 use e220::{Config, Error, Event, Frame, MayLosePacket, Modem, Target, BROADCAST, GAP_MS};
 
@@ -160,6 +160,7 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                                     bench.stop().iter().for_each(|r| l2.bench(r));
                                 }
                             }
+                            Kind::Ping if packet.to == EVERYONE => shaper.pinged(&packet),
                             Kind::Pong if packet.to == me => shaper.pong(&packet),
                             _ => {}
                         }
@@ -196,7 +197,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
             shaper.tick(t);
             let probe = || {
                 let (to, seq) = shaper.ping().filter(|_| pieces.is_empty() && t >= send_at)?;
-                Some((Item::Probe(to), to as u16, l2.ping(to, seq)))
+                let address = if to == EVERYONE { BROADCAST } else { to as u16 };
+                Some((Item::Probe(to), address, l2.ping(to, seq)))
             };
             let next = l2.urgent(t).or_else(probe).or_else(|| l2.beacon(t).filter(|_| pieces.is_empty()));
             if let Some((item, address, data)) = next {
@@ -222,7 +224,11 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                             }
                             silent = false;
                         }
-                        let answer = if matches!(item, Item::Ping(_) | Item::Probe(_)) { turn } else { 100 };
+                        let answer = match item {
+                            Item::Probe(EVERYONE) => EVERYONE_MS,
+                            Item::Ping(_) | Item::Probe(_) => turn,
+                            _ => 100,
+                        };
                         send_at = send_at.max(t + us as u64 / 1000 + answer);
                         continue;
                     }
@@ -261,6 +267,11 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                     let Some(n) = tun.read(&mut buf)? else { break };
                     sixlowpan::clear_flow_label(&mut buf[..n]);
                     let packet = &buf[..n];
+                    if l2.is_some() && !quiet && sixlowpan::is_ping_to_all(packet) {
+                        shaper.ping_all(packet.to_vec());
+                        // Goes out below, not as a packet.
+                        break;
+                    }
                     let Some(to) = filter.outgoing(packet) else {
                         // Better than to let the program wait for nothing.
                         if let Some(answer) = ip::unreachable(packet, true) {

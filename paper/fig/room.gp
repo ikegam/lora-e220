@@ -1,6 +1,6 @@
 # Where the station at home was. A sketch, not to scale: no address
 # and no room number, because the figures show distances from here.
-set terminal pdfcairo size 8.2cm,6.2cm font "Noto Sans CJK JP,8"
+set terminal pdfcairo size 8.2cm,4.0cm font "Noto Sans CJK JP,7"
 unset border; unset tics; unset grid; unset key
 set size ratio -1
 set xrange [0:760]; set yrange [0:610]

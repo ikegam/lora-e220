@@ -1,3 +1,4 @@
+set terminal pdfcairo size 4.25cm,4.2cm font "Noto Sans CJK JP,6"
 set ylabel "届いた数 (各局12個)"
 set yrange [0:16]; set xrange [-0.6:2.6]
 set style data histograms; set style histogram clustered gap 1

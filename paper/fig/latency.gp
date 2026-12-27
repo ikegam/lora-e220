@@ -1,6 +1,6 @@
-set terminal pdfcairo size 8.2cm,4.4cm font "Noto Sans CJK JP,8"
+set terminal pdfcairo size 4.1cm,4.4cm font "Noto Sans CJK JP,6"
 set xlabel "往復時間 [s]"
-set xrange [0:9.5]; set yrange [-0.6:4.6] reverse
+set xrange [0:12]; set yrange [-0.6:4.6] reverse
 unset key; unset grid; set grid xtics lc rgb "#dddddd" lt 1
 set style fill solid 0.8
 f = "../data/latency.tsv"

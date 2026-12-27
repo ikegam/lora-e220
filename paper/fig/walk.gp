@@ -1,6 +1,8 @@
+set terminal pdfcairo size 4.25cm,4.2cm font "Noto Sans CJK JP,6"
 set xlabel "家からの距離 [m]"
 set ylabel "受信率 [%]"
 set yrange [0:120]; set ytics 0,25,100; set xrange [0:360]
+set xtics 100
 set key top right noreverse Right
 f = "../data/walk.tsv"
 x(d) = d + 25

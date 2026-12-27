@@ -4,7 +4,16 @@
 
 - `rust/`: [`e220`](../e220/) ドライバをWebAssemblyにする部分。モデムとCH340の扱いは、すべてここ
 - `lora.js`: WebUSB、Web Serialとの受け渡し
+- `track.js`: ビーコンの受信率、保存する記録、CSV
 - `index.html`: 画面
+
+## 歩いて、どこまで聞こえるかを調べる
+1. 家のPCで `systemctl --user start lora-beacon` ([exp/15](../exp/15-one-way-beacon.md))。約2秒おきに電波を出し続け、`lora0` は止まる
+2. スマホでドングルをつなぎ、位置情報を許可する。**使う間は画面を開いたままにする** (画面は自動では消えない)
+3. 直近1分の受信率、最後に聞こえてからの時間、強さが出る。受かるたびに、位置と一緒に1行記録する。聞こえない場所も分かるように、位置だけの行も10秒おきかそれより長い間隔で残す
+4. 終わったら「CSVで保存」。家のPCは `systemctl --user stop lora-beacon; systemctl --user start lora0`
+
+記録はそのブラウザの中だけに保存し、ページを閉じても残る。どこにも送らない。**CSVには自宅などの位置が入るので、公開しない。**
 
 ## 公開
 `main` にpushすると、GitHub Actions ([設定](../.github/workflows/pages.yml)) がテストし、`e220.wasm` を作り、全部のMarkdownをページにして公開する。手で作るものはない。

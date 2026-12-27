@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Dongle, UsbLink, SerialLink, choose } from './lora.js';
+import { Beacons, csv } from './track.js';
 
 const hex = s => s.trim().split(/\s+/).map(x => parseInt(x, 16));
 const frame = body => { const f = [body.length + 1, ...body]; return [...f, f.reduce((a, b) => a ^ b)]; };
@@ -14,6 +15,7 @@ test('from USB to the page', async () => {
     ...frame([0xff, 0xff, 0xc1, 0xa0, 5, 0, 0, 0, 0x88, 0xc7]),
     ...frame([0xff, 0xff, ...hex('4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0'), 0xc7]),
     ...frame([0xff, 0xff, ...hex('4c 52 13 03 01 ab cd 06 e5 85 ac e5 9c 92 4e 6a'), 0xa0]),
+    ...frame([0xff, 0xff, ...hex('56 96 12 34 0f 3d'), 0xc7]),
   ];
   const endpoints = ['in', 'out'].map(direction => ({ type: 'bulk', direction, endpointNumber: 2, packetSize: 32 }));
   const dongle = new Dongle(new UsbLink({
@@ -33,7 +35,7 @@ test('from USB to the page', async () => {
   assert.equal(setup.length, 7);
   assert.deepEqual(setup[1], [0x9a, 0x1312, 0xcc83]);
   assert.deepEqual(sent, [[0xff, 0xff, 0xc1, 0xa0, 5]]);
-  assert.deepEqual(shown, [[2, '', -120], [1, '3番 → 1番 ping #1', -57], [1, '3番 → 1番 「公園」', -96]]);
+  assert.deepEqual(shown, [[2, '', -120], [1, '3番 → 1番 ping #1', -57], [1, '3番 → 1番 「公園」', -96], [4, '9 4660', -57]]);
 });
 
 test('serial port on computers, USB on Android', async () => {
@@ -41,4 +43,29 @@ test('serial port on computers, USB on Android', async () => {
   assert.ok(await choose({ userAgent: 'X11; Linux', usb, serial }) instanceof SerialLink);
   assert.ok(await choose({ userAgent: 'Linux; Android 16', usb, serial }) instanceof UsbLink);
   assert.equal(await choose({ userAgent: 'iPhone' }), null);
+});
+
+test('how many beacons arrive', () => {
+  const b = new Beacons();
+  assert.equal(b.rate(0), null);
+  for (let i = 0; i < 30; i++) b.add(i * 2000, (65530 + i) & 0xffff); // over the end of the numbers
+  assert.deepEqual([b.received, b.missed, b.rate(58000)], [30, 0, 1]);
+  b.add(58100, 23); // the same one again
+  assert.equal(b.received, 30);
+  assert.equal(b.rate(88000), 0.5); // half a minute of silence counts at once
+  assert.equal(b.rate(200000), 0);
+  b.add(78000, 33);
+  assert.deepEqual([b.received, b.missed], [31, 9]);
+  b.add(80000, 40000); // the sender was started again
+  assert.deepEqual([b.received, b.missed], [32, 9]);
+});
+
+test('the record as CSV', () => {
+  const at = Date.UTC(2026, 11, 27, 5, 0, 0);
+  assert.equal(csv([
+    { at, kind: 'beacon', rssi: -101, value: 9, seq: 4660, lat: 35.5, lon: 139.5, accuracy: 8, fixAge: 1.2 },
+    { at, kind: 'other', rssi: null, text: '3番 → 1番 「a","b」' },
+  ]), 'unix_ms,time,kind,rssi_dbm,value,seq,lat,lon,accuracy_m,fix_age_s,text\n'
+    + `${at},2026-12-27T05:00:00.000Z,beacon,-101,9,4660,35.5,139.5,8,1.2,\n`
+    + `${at},2026-12-27T05:00:00.000Z,other,,,,,,,,"3番 → 1番 「a"",""b」"\n`);
 });

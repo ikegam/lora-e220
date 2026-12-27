@@ -3,6 +3,7 @@
 //!
 //! The functions exported at the end are the whole interface. Data goes through
 //! one buffer in each direction, so no binding generator is needed.
+use e220::beacon::Beacon;
 use e220::ip::{Assembler, Piece};
 use e220::protocol::{split_rssi, Decoder, Kind, Rx};
 use e220::{Config, Event, MayLosePacket, Modem, Transport, BROADCAST};
@@ -65,6 +66,7 @@ impl Transport for Usb {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Shown {
     Received { text: String, rssi: Option<i16> },
+    Beacon { beacon: Beacon, rssi: Option<i16> },
     Status { noise: i16 },
     NoStatus,
 }
@@ -132,6 +134,9 @@ impl Session {
             ),
             Rx::Raw(raw) => {
                 let (data, level) = split_rssi(&raw);
+                if let Some(beacon) = Beacon::decode(data) {
+                    return Shown::Beacon { beacon, rssi: level };
+                }
                 let text = match self.ip.feed(data) {
                     Piece::Done { from, packet } => {
                         format!("{from}番から IPパケット {}バイト", packet.len())
@@ -237,13 +242,17 @@ pub extern "C" fn ask_status(now: f64) -> u32 {
 }
 
 /// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
-/// the noise. 3: the modem doesn't answer.
+/// the noise. 3: the modem doesn't answer. 4: beacon, the text is its value
+/// and number, `level` as for 1.
 #[no_mangle]
 pub extern "C" fn poll(now: f64) -> u32 {
     page(|p| {
         let (kind, level, text) = match p.session.poll(now as u64) {
             None => return 0,
             Some(Shown::Received { text, rssi }) => (1, rssi.unwrap_or(0), text),
+            Some(Shown::Beacon { beacon: b, rssi }) => {
+                (4, rssi.unwrap_or(0), format!("{} {}", b.value, b.seq))
+            }
             Some(Shown::Status { noise }) => (2, noise, String::new()),
             Some(Shown::NoStatus) => (3, 0, String::new()),
         };
@@ -310,6 +319,18 @@ mod tests {
         );
         s.arrived(&delivered(&[1, 0xAB]));
         assert_eq!(texts(&mut s, 2), ["2バイト: 01 ab"]);
+    }
+
+    #[test]
+    fn beacon() {
+        let mut s = Session::new();
+        // From docs/protocol.md
+        s.arrived(&delivered(&hex("56 96 12 34 0f 3d")));
+        let beacon = Beacon { value: 9, seq: 0x1234 };
+        assert_eq!(s.poll(0), Some(Shown::Beacon { beacon, rssi: Some(-57) }));
+        // Damaged: only its bytes are shown.
+        s.arrived(&delivered(&hex("56 96 12 35 0f 3d")));
+        assert_eq!(texts(&mut s, 1), ["6バイト: 56 96 12 35 0f 3d"]);
     }
 
     #[test]

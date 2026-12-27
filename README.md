@@ -10,7 +10,7 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 - Rustのドライバ (Linux、Tab5、Webページで共通) とコマンド: [e220/](e220/README.md)
 
 ## スマホで受信する
-[LoRa受信](https://ikegam.github.io/lora-e220/web/) をAndroidのChromeで開き、ドングルをUSBでつなぐ。アプリは要らない。いまは聞くだけで、電波は出さない ([ソース](web/))。
+[LoRa受信](https://ikegam.github.io/lora-e220/web/) をAndroidのChromeで開き、ドングルをUSBでつなぐ。アプリは要らない。ビーコンの受信率を見ながら歩き、位置つきの記録をCSVで取り出せる。いまは聞くだけで、電波は出さない ([使い方](web/README.md))。
 
 ## 実験の目次
 | 番号 | 実験 | 状態 | ひとことで |

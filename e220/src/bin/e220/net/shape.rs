@@ -14,9 +14,10 @@ use std::collections::{HashMap, VecDeque};
 use coap_lite::{CoapOption, MessageClass, MessageType, Packet as Coap, RequestType, ResponseType};
 use e220::coap::PORT;
 use e220::ip::{self, datagram, echo_reply, is_connect, is_echo_request, udp_packet, unreachable};
-use e220::protocol::Packet;
+use e220::protocol::{Packet, SHORT_KNOWN, SIX_KNOWN};
+use e220::sixlowpan;
 
-use super::l2::{SHORT_KNOWN, WAIT_MS};
+use super::l2::WAIT_MS;
 
 /// A larger ping is a test of large packets.
 const SMALL_PING: usize = 84;
@@ -49,6 +50,17 @@ enum Knows {
     Pings,
     /// Also what `ip::shorten` makes.
     Short,
+    /// And IPv6.
+    Six,
+}
+
+/// What the count in a ping or its answer says.
+fn mark(p: &Packet) -> Option<Knows> {
+    match p.home_count {
+        SHORT_KNOWN => Some(Knows::Short),
+        SIX_KNOWN => Some(Knows::Six),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,7 +141,11 @@ impl Shaper {
         }
         let seq = self.seq;
         let peer = self.peer(to);
-        let ping = is_echo_request(&packet) == Some(true) && packet.len() <= SMALL_PING;
+        let six = ip::is_ipv6(&packet);
+        let ping = is_echo_request(&packet) == Some(true) && packet.len() <= if six { SMALL_PING + 20 } else { SMALL_PING };
+        if six && peer.knows != Knows::Six && !peer.unknown(t) {
+            return unreachable(&packet, false).map(Action::Answer);
+        }
         if (ping || is_connect(&packet)) && peer.absent(t) && peer.out == Out::No {
             return unreachable(&packet, false).map(Action::Answer);
         }
@@ -149,7 +165,7 @@ impl Shaper {
             return None;
         }
         // Ask first what it understands.
-        if peer.unknown(t) && peer.failed == 0 {
+        if peer.unknown(t) && (peer.failed == 0 || six) {
             if peer.out == Out::No {
                 peer.out = Out::Ping(seq, None);
                 self.seq = seq.wrapping_add(1);
@@ -178,7 +194,11 @@ impl Shaper {
     }
 
     pub fn knows_short(&self, station: u8) -> bool {
-        self.peers.get(&station).is_some_and(|p| p.knows == Knows::Short)
+        self.peers.get(&station).is_some_and(|p| matches!(p.knows, Knows::Short | Knows::Six))
+    }
+
+    pub fn knows_six(&self, station: u8) -> bool {
+        self.peers.get(&station).is_some_and(|p| p.knows == Knows::Six)
     }
 
     /// Any packet of ours from this station.
@@ -189,18 +209,25 @@ impl Shaper {
     /// A ping from it, which says what it knows.
     pub fn pinged(&mut self, p: &Packet) {
         self.heard(p.from);
-        if p.home_count == SHORT_KNOWN {
-            self.peer(p.from).knows = Knows::Short;
+        if let Some(knows) = mark(p) {
+            self.peer(p.from).knows = knows;
         }
     }
 
     pub fn pong(&mut self, p: &Packet) {
         self.heard(p.from);
         let peer = self.peer(p.from);
-        peer.knows = if p.home_count == SHORT_KNOWN { Knows::Short } else { Knows::Pings };
+        peer.knows = mark(p).unwrap_or(Knows::Pings);
+        let six = peer.knows == Knows::Six;
         if matches!(peer.out, Out::Ping(seq, Some(_)) if seq == p.seq) {
             peer.out = Out::No;
-            let answers: Vec<_> = peer.pings.drain(..).filter_map(|r| echo_reply(&r)).map(Action::Answer).collect();
+            let answers: Vec<_> = peer
+                .pings
+                .drain(..)
+                // That it answers our ping says nothing about IPv6.
+                .filter_map(|r| if ip::is_ipv6(&r) && !six { unreachable(&r, false) } else { echo_reply(&r) })
+                .map(Action::Answer)
+                .collect();
             let parked: Vec<_> = peer.parked.drain(..).map(|b| Action::Send(p.from, b)).collect();
             self.ready.extend(answers.into_iter().chain(parked));
         }
@@ -210,6 +237,9 @@ impl Shaper {
     pub fn incoming(&mut self, t: u64, from: u8, packet: &[u8]) {
         self.heard(from);
         let peer = self.peer(from);
+        if ip::is_ipv6(packet) {
+            peer.knows = Knows::Six;
+        }
         if matches!(peer.out, Out::Ip(_)) && is_echo_request(packet) == Some(false) {
             peer.out = Out::No;
             // The first is answered by the packet itself.
@@ -226,7 +256,7 @@ impl Shaper {
             match peer.out {
                 Out::Ping(_, Some(at)) if t >= at + WAIT_MS => {
                     peer.out = Out::No;
-                    if matches!(peer.knows, Knows::Pings | Knows::Short) {
+                    if matches!(peer.knows, Knows::Pings | Knows::Short | Knows::Six) {
                         peer.fail(t);
                         peer.pings.clear();
                         // Perhaps it has another program now: next time also as IP.
@@ -235,6 +265,10 @@ impl Shaper {
                         }
                     } else {
                         peer.knows = Knows::Nothing(t + NO_L2_MS);
+                        let (six, four) = peer.pings.drain(..).partition(|p| ip::is_ipv6(p));
+                        peer.pings = four;
+                        let no = |p: Vec<u8>| unreachable(&p, false).map(Action::Answer);
+                        self.ready.extend(Vec::into_iter(six).filter_map(no));
                         // Then as IP, once.
                         if let Some(first) = peer.pings.first() {
                             peer.out = Out::Ip(t);
@@ -313,11 +347,15 @@ impl Shaper {
     }
 }
 
-/// `packet` in as few radio packets as `short` allows.
-pub fn pieces(packet: &[u8], me: u8, id: u8, max: usize, short: bool) -> Option<Vec<Vec<u8>>> {
+/// `packet` in as few radio packets as `short` allows. `id` has to change from
+/// one to the next.
+pub fn pieces(packet: &[u8], me: u8, to: u8, id: u16, max: usize, short: bool) -> Option<Vec<Vec<u8>>> {
+    if ip::is_ipv6(packet) {
+        return sixlowpan::split(packet, me, to, id, max);
+    }
     match ip::shorten(packet, me, max).filter(|_| short) {
         Some(b) => Some(vec![b]),
-        None => ip::split(packet, me, id, max),
+        None => ip::split(packet, me, id as u8, max),
     }
 }
 
@@ -444,5 +482,49 @@ mod tests {
         // A message is never answered from here.
         let post = udp_packet((ME, 40000), (IT, PORT), &request("msg", Some("a"), 5)).unwrap();
         assert_eq!(s.outgoing(61_000, 1, post.clone()), Some(Action::Send(1, post)));
+    }
+
+    #[test]
+    fn ipv6_only_to_those_who_know_it() {
+        use e220::sixlowpan::{address, build, udp_packet as udp6, ICMP};
+        let udp = udp6((address(2), 40000), (address(1), 5000), b"x").unwrap();
+        // Checksum by way of the answer: it is only given to a correct one.
+        let ping = build(ICMP, address(2), address(1), &[128, 0, 0, 0, 0, 1, 0, 1]);
+        let ping = ping.map(|mut p| {
+            let sum = (0..=0xFFFFu16).find(|n| {
+                p[42..44].copy_from_slice(&n.to_be_bytes());
+                echo_reply(&p).is_some()
+            });
+            assert!(sum.is_some());
+            p
+        });
+        let ping = ping.unwrap();
+        let refused = |p: &[u8]| Action::Answer(unreachable(p, false).unwrap());
+
+        let mut s = Shaper::new(0);
+        assert_eq!((s.outgoing(0, 1, udp.clone()), s.outgoing(0, 1, ping.clone())), (None, None));
+        s.ping_sent(1, 0);
+        s.pong(&pong(0, SIX_KNOWN));
+        assert!(s.knows_six(1) && s.knows_short(1));
+        assert_eq!(all(&mut s), [Action::Answer(echo_reply(&ping).unwrap()), Action::Send(1, udp.clone())]);
+
+        // Answers our pings, but has no IPv6.
+        let mut s = Shaper::new(0);
+        s.outgoing(0, 1, ping.clone());
+        s.ping_sent(1, 0);
+        s.pong(&pong(0, SHORT_KNOWN));
+        assert_eq!(all(&mut s), [refused(&ping)]);
+        assert_eq!(s.outgoing(1, 1, udp.clone()), Some(refused(&udp)));
+
+        // Doesn't answer at all.
+        let mut s = Shaper::new(0);
+        s.outgoing(0, 1, ping.clone());
+        s.outgoing(0, 1, echo(1));
+        s.ping_sent(1, 0);
+        s.tick(WAIT_MS);
+        assert_eq!(all(&mut s), [refused(&ping), Action::Send(1, echo(1))]);
+        // Its own IPv6 packet says enough.
+        s.incoming(WAIT_MS, 1, &udp6((address(1), 1), (address(2), 5000), b"").unwrap());
+        assert_eq!(s.outgoing(WAIT_MS, 1, udp.clone()), Some(Action::Send(1, udp)));
     }
 }

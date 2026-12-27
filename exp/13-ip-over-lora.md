@@ -88,14 +88,16 @@ printf '[Unit]\nBindsTo=%s\nAfter=%s\n\n[Install]\nWantedBy=%s\n' "$DEVICE" "$DE
 nmcli connection add type tun con-name lora0 ifname lora0 mode tun owner "$(id -u)" autoconnect no \
   ipv4.method manual ipv4.addresses "10.220.0.$N/24" ipv4.never-default yes \
   ipv4.routes "10.220.0.0/24 mtu=570" ipv4.route-metric 50 \
-  link.tx-queue-length 5 ipv6.method disabled
+  link.tx-queue-length 5 \
+  ipv6.method manual ipv6.addresses "$(printf 'fd0a:dc00:e220::ff:fe00:%x/64' "$N")" ipv6.never-default yes \
+  ipv6.routes "fd0a:dc00:e220::/64 mtu=1280" ipv6.route-metric 50
 
 systemctl --user daemon-reload
 systemctl --user enable --now lora0   # ドングルを挿した状態で
 ```
 `PORT` を変えるときは、`systemctl --user disable --now lora0` のあと、`lora0.conf` と `port.conf` を作り直して、もう一度 `enable --now` する。
 
-新しい版に替えるときは、`git pull` のあと `e220/install.sh`。`lora0.conf` はそのまま使い、サービスを入れ直して始める。ログイン中ずっと動く古い版からも替えられる。
+新しい版に替えるときは、`git pull` のあと `e220/install.sh`。`lora0.conf` はそのまま使い、IPv6のアドレスを付け、サービスを入れ直して始める。ログイン中ずっと動く古い版からも替えられる。
 
 ### 名前
 mDNSはLoRaに流さない (全員に聞いて全員が答えるので、1kbpsでは重い)。代わりに、`avahi-publish` で各PCに名前を登録する。電波は使わない。`ping -i 3 tab5-lora.local` のように使える。`lora0` と一緒に動き、一緒に止まる。台数や名前が違うときは `lora-names.service` を直す。

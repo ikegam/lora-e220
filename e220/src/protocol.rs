@@ -35,6 +35,11 @@ use crate::framing::{Frame, Framer, Frames};
 use crate::{rssi_byte, Config};
 
 pub const LEN: usize = 16;
+/// In a ping, and in the answer to such a ping, where the count is: this
+/// station knows what `ip::shorten` makes.
+pub const SHORT_KNOWN: u16 = 0xCA01;
+/// The same, and IPv6 as [`crate::sixlowpan`] makes it.
+pub const SIX_KNOWN: u16 = 0xCA02;
 pub const VERSION: u8 = 1;
 /// The first byte can't be a real RSSI: it would mean -180 dBm. That tells a
 /// packet whose RSSI byte got lost from the start of the next one.

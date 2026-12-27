@@ -4,12 +4,13 @@
 mod mailbox;
 
 use std::io::{self, BufRead, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, Receiver};
 
 use e220::coap::{self, Answer, Handled, Server};
+use e220::sixlowpan;
 use e220::linux::wait_any;
 
 use crate::logs::{field, unix_ms, Local, Logs};
@@ -79,6 +80,8 @@ struct Home {
     mail: Mailbox,
     typed: Receiver<String>,
     socket: Option<UdpSocket>,
+    /// Only if lora0 has the IPv6 address.
+    socket6: Option<UdpSocket>,
 }
 
 pub fn run(args: &mut Args) -> Result<()> {
@@ -94,7 +97,7 @@ pub fn run(args: &mut Args) -> Result<()> {
     catch_stop();
     let mail = Mailbox::open(&logs.0, random)?;
     let (server, typed) = (Server::default(), read_lines());
-    let mut home = Home { me, net, count: 0, last_rssi: None, server, mail, typed, socket: None, logs };
+    let mut home = Home { me, net, count: 0, last_rssi: None, server, mail, typed, socket: None, socket6: None, logs };
     home.event("start", &format!("開始: アドレス{me}、記録は {}", home.logs.0.display()), None);
     if home.mail.len() > 0 {
         println!("預かっているメッセージ: {}通", home.mail.len());
@@ -138,7 +141,7 @@ pub fn run(args: &mut Args) -> Result<()> {
             home.send_mail(t);
         }
         let watched = watch.iter().map(|w| w.stream.as_raw_fd());
-        let fds: Vec<_> = watched.chain(home.socket.iter().map(|s| s.as_raw_fd())).collect();
+        let fds: Vec<_> = watched.chain(home.socket.iter().chain(&home.socket6).map(|s| s.as_raw_fd())).collect();
         wait_any(&fds, WAIT_MS);
     }
     home.keep_typed();
@@ -214,8 +217,14 @@ impl Home {
     fn open_coap(&mut self, tell: bool) {
         let [a, b, c] = self.net;
         let bind = UdpSocket::bind((Ipv4Addr::new(a, b, c, self.me), coap::PORT));
-        match bind.and_then(|s| s.set_nonblocking(true).map(|_| s)) {
+        let ready = |s: UdpSocket| s.set_nonblocking(true).map(|_| s);
+        match bind.and_then(ready) {
             Ok(socket) => {
+                let six = Ipv6Addr::from(sixlowpan::address(self.me));
+                self.socket6 = UdpSocket::bind((six, coap::PORT)).and_then(ready).ok();
+                if self.socket6.is_some() {
+                    println!("CoAPを待っています: coap://[{six}]/msg");
+                }
                 println!("CoAPを待っています: coap://{a}.{b}.{c}.{}/msg", self.me);
                 self.socket = Some(socket);
             }
@@ -234,23 +243,32 @@ impl Home {
     fn receive_coap(&mut self, now: u64) {
         let mut buf = [0; 1500];
         while let Some(Ok((n, from))) = self.socket.as_ref().map(|s| s.recv_from(&mut buf)) {
-            let SocketAddr::V4(from) = from else { continue };
-            let address = from.ip().octets();
-            if address.starts_with(&self.net) {
-                self.coap(&buf[..n], address, from.port(), now);
+            let IpAddr::V4(ip) = from.ip() else { continue };
+            if ip.octets().starts_with(&self.net) {
+                self.coap(&buf[..n], ip.octets()[3], from, now);
+            }
+        }
+        while let Some(Ok((n, from))) = self.socket6.as_ref().map(|s| s.recv_from(&mut buf)) {
+            let IpAddr::V6(ip) = from.ip() else { continue };
+            if let Some(station) = sixlowpan::station(&ip.octets()) {
+                self.coap(&buf[..n], station, from, now);
             }
         }
     }
 
-    fn coap(&mut self, data: &[u8], address: [u8; 4], port: u16, now: u64) {
-        let station = address[3];
+    fn coap(&mut self, data: &[u8], station: u8, from: SocketAddr, now: u64) {
+        // One name for each sender; the first byte tells the two kinds apart.
+        let address = [from.is_ipv6() as u8, 0, 0, station];
         let status = format!("rssi={} waiting={} uptime={}", self.last_rssi.map_or("none".into(), |r| r.to_string()), self.mail.len(), now / 1000);
-        let (reply, post) = match self.server.receive(now, (address, port), data, &status) {
+        let (reply, post) = match self.server.receive(now, (address, from.port()), data, &status) {
             Handled::Other => return self.answered(station, data, now),
             Handled::Request { reply, post } => (reply, post),
         };
         if let Some(reply) = reply {
-            self.send_coap(&reply, station, port);
+            let socket = if from.is_ipv6() { &self.socket6 } else { &self.socket };
+            if let Some(Err(e)) = socket.as_ref().map(|s| s.send_to(&reply, from)) {
+                println!("CoAPを送れません ({e})");
+            }
             self.mail.heard(station, now, false);
         }
         let Some(post) = post else { return };

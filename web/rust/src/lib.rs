@@ -4,9 +4,11 @@
 //! The functions exported at the end are the whole interface. Data goes through
 //! one buffer in each direction, so no binding generator is needed.
 use e220::beacon::Beacon;
+use e220::coap::{self, Answer, Exchange, Handled, Post, Server};
 use e220::ip::{Assembler, Piece};
-use e220::protocol::{split_rssi, Decoder, Kind, Packet, Rx};
-use e220::{Config, Event, MayLosePacket, Modem, Target, Transport, BROADCAST};
+use e220::protocol::{split_rssi, Decoder, Kind, Packet, Rx, SIX_KNOWN};
+use e220::sixlowpan::{self, Heard, Host};
+use e220::{Config, Event, MayLosePacket, Modem, Target, Transport, BROADCAST, GAP_MS};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -70,11 +72,28 @@ pub enum Shown {
     Pong { pong: Packet, rssi: Option<i16> },
     Status { noise: i16 },
     NoStatus,
+    /// What became of our message to this station.
+    Said { to: u8, result: Said },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Taken,
+    Refused,
+    NoAnswer,
 }
 
 pub struct Session {
     modem: Modem<Usb, Decoder>,
     ip: Assembler,
+    /// Our IPv6. Has number 0 until the page knows better, and is silent then.
+    host: Host,
+    server: Server,
+    message: Option<(u8, Exchange)>,
+    /// Answers to pings below IP.
+    pongs: VecDeque<Packet>,
+    /// Not before: the other side may still be sending.
+    send_at: u64,
 }
 
 impl Session {
@@ -86,6 +105,11 @@ impl Session {
         Self {
             modem,
             ip: Assembler::default(),
+            host: Host::new(0, config.max_payload(config.channel)),
+            server: Server::default(),
+            message: None,
+            pongs: VecDeque::new(),
+            send_at: 0,
         }
     }
 
@@ -126,11 +150,64 @@ impl Session {
         self.modem.send(now, target, &beacon).is_ok()
     }
 
+    /// The number of our dongle. From then on the session answers what is sent
+    /// to it.
+    pub fn set_me(&mut self, me: u8) {
+        self.host.set_me(me);
+    }
+
+    /// Sends a text as CoAP over IPv6; `poll` tells what became of it. False if
+    /// one is on its way, or it can't be sent.
+    pub fn say(&mut self, to: u8, text: &[u8], random: u32, unix: u32) -> bool {
+        let Some(text) = coap::printable(text) else { return false };
+        let me = self.host.me();
+        if self.message.is_some() || me == 0 || me == to || matches!(to, 0 | 255) {
+            return false;
+        }
+        let post = Post { id: Some(random), written: unix, text };
+        self.message = Some((to, Exchange::new(&post, random as u16, random >> 16)));
+        true
+    }
+
+    /// Sends what is due. At most one packet: then the modem is busy.
+    fn send_next(&mut self, now: u64) -> Option<Shown> {
+        if let Some((to, exchange)) = &mut self.message {
+            if exchange.dead(now) {
+                let to = *to;
+                self.message = None;
+                return Some(Shown::Said { to, result: Said::NoAnswer });
+            }
+            if exchange.due(now) && self.host.next().is_none() {
+                self.host.send_udp(*to, coap::PORT, coap::PORT, exchange.packet());
+                exchange.sent(now);
+            }
+        }
+        if now < self.send_at {
+            return None;
+        }
+        let channel = self.modem.config().channel;
+        let target = |to: u8| Target::Address { address: to as u16, channel };
+        if let Some(p) = self.pongs.front() {
+            if self.modem.send(now, target(p.to), &p.encode()).is_ok() {
+                self.pongs.pop_front();
+            }
+        } else if let Some((to, b)) = self.host.next() {
+            if self.modem.send(now, target(to), b).is_ok() {
+                self.host.sent();
+            }
+        }
+        None
+    }
+
     /// Call after `arrived`, and every 50 ms or so.
     pub fn poll(&mut self, now: u64) -> Option<Shown> {
         loop {
-            match self.modem.poll(now).ok()?? {
-                Event::Received { item, .. } => return Some(self.describe(item)),
+            let Some(event) = self.modem.poll(now).ok()? else { return self.send_next(now) };
+            match event {
+                Event::Received { item, .. } => {
+                    self.send_at = now + GAP_MS;
+                    return Some(self.describe(item, now));
+                }
                 Event::Status(s) => {
                     return Some(Shown::Status {
                         noise: s.ambient_rssi,
@@ -142,10 +219,15 @@ impl Session {
         }
     }
 
-    fn describe(&mut self, item: Rx) -> Shown {
+    fn describe(&mut self, item: Rx, now: u64) -> Shown {
         let (text, rssi) = match item {
             Rx::Packet(pong, rssi) if pong.kind == Kind::Pong => return Shown::Pong { pong, rssi },
             Rx::Packet(p, rssi) => {
+                if p.kind == Kind::Ping && p.to == self.host.me() && self.pongs.len() < 4 {
+                    // Says that we know IPv6, to those who ask.
+                    let home_count = if p.home_count == SIX_KNOWN { SIX_KNOWN } else { 0 };
+                    self.pongs.push_back(Packet { kind: Kind::Pong, from: p.to, to: p.from, home_rssi: rssi, home_count, ..p });
+                }
                 let what = match p.kind {
                     Kind::Ping => "ping",
                     Kind::Pong => "返事",
@@ -161,6 +243,10 @@ impl Session {
                 let (data, level) = split_rssi(&raw);
                 if let Some(beacon) = Beacon::decode(data) {
                     return Shown::Beacon { beacon, rssi: level };
+                }
+                match self.host.feed(data) {
+                    Heard::Other => {}
+                    heard => return self.ipv6(heard, level, now),
                 }
                 let text = match self.ip.feed(data) {
                     Piece::Done { from, packet } => {
@@ -178,6 +264,56 @@ impl Session {
                     }
                 };
                 (text, level)
+            }
+        };
+        Shown::Received { text, rssi }
+    }
+}
+
+impl Session {
+    fn ipv6(&mut self, heard: Heard, rssi: Option<i16>, now: u64) -> Shown {
+        let text = match heard {
+            Heard::Other => String::new(),
+            Heard::Piece { from } => {
+                // The rest follows right away.
+                self.send_at = now + 1500;
+                format!("{from}番から IPv6の一部")
+            }
+            Heard::Ping { from } => format!("{from}番から IPv6のping。返事を送ります"),
+            Heard::Packet { from, protocol, len } => {
+                let what = match protocol {
+                    sixlowpan::ICMP => "ICMPv6",
+                    sixlowpan::TCP => "TCP",
+                    sixlowpan::UDP => "UDP",
+                    _ => "パケット",
+                };
+                format!("{from}番から IPv6 {what} {len}バイト")
+            }
+            Heard::Udp { from, port, to: coap::PORT, data } => {
+                if let Some((to, exchange)) = self.message.as_ref().filter(|m| m.0 == from) {
+                    if let Some(answer) = exchange.answer(&data) {
+                        let to = *to;
+                        self.message = None;
+                        let result = if answer == Answer::Taken { Said::Taken } else { Said::Refused };
+                        return Shown::Said { to, result };
+                    }
+                }
+                let status = rssi.map_or("rssi=none".into(), |r| format!("rssi={r}"));
+                let mut text = format!("{from}番から IPv6 CoAP {}バイト", data.len());
+                // The same names as `e220 home`: 1 for IPv6.
+                let peer = ([1, 0, 0, from], port);
+                if let Handled::Request { reply, post } = self.server.receive(now, peer, &data, &status) {
+                    if let Some(reply) = reply {
+                        self.host.send_udp(from, coap::PORT, port, &reply);
+                    }
+                    if let Some(post) = post {
+                        text = format!("{from}番から 「{}」 (IPv6)", printable(&post.text));
+                    }
+                }
+                text
+            }
+            Heard::Udp { from, to, data, .. } => {
+                format!("{from}番から IPv6 UDP ポート{to} {}バイト", data.len())
             }
         };
         Shown::Received { text, rssi }
@@ -282,10 +418,26 @@ pub extern "C" fn beacon(now: f64, value: u32, seq: u32) -> u32 {
     page(|p| p.session.beacon(now as u64, value as u8, seq as u16) as u32)
 }
 
+/// Our dongle's number, 1 to 254. Until then nothing is answered.
+#[no_mangle]
+pub extern "C" fn set_me(me: u32) {
+    page(|p| p.session.set_me(if me < 255 { me as u8 } else { 0 }))
+}
+
+/// Sends the text in the buffer to a station, over IPv6. 1 if it is on its way.
+#[no_mangle]
+pub extern "C" fn say(to: u32, len: u32, random: u32, unix: u32) -> u32 {
+    page(|p| {
+        let n = (len as usize).min(p.buffer.len());
+        (to < 255 && p.session.say(to as u8, &p.buffer[..n], random, unix)) as u32
+    })
+}
+
 /// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
 /// the noise. 3: the modem doesn't answer. 4: beacon, the text is its value
 /// and number, `level` as for 1. 5: answer to a ping, the text is who sent it,
 /// to whom, its number, and how strong the ping was there (0: unknown).
+/// 6: what became of our text: to whom, and 1 taken, 2 refused, 0 no answer.
 #[no_mangle]
 pub extern "C" fn poll(now: f64) -> u32 {
     page(|p| {
@@ -301,6 +453,14 @@ pub extern "C" fn poll(now: f64) -> u32 {
             }
             Some(Shown::Status { noise }) => (2, noise, String::new()),
             Some(Shown::NoStatus) => (3, 0, String::new()),
+            Some(Shown::Said { to, result }) => {
+                let result = match result {
+                    Said::NoAnswer => 0,
+                    Said::Taken => 1,
+                    Said::Refused => 2,
+                };
+                (6, 0, format!("{to} {result}"))
+            }
         };
         p.level = level as i32;
         let n = p.put(text.as_bytes());
@@ -425,5 +585,61 @@ mod tests {
     fn setup_for_115200() {
         let s = ch340_setup(115_200);
         assert_eq!((s[1], s[2]), ((0x9A, 0x1312, 0xCC83), (0x9A, 0x0F2C, 8)));
+    }
+
+    /// Hands what one session wants to send to the other, as from station
+    /// `from`; both have all the time they want.
+    fn carry(a: &mut Session, b: &mut Session, now: &mut u64, all: &mut Vec<Shown>) {
+        for _ in 0..200 {
+            *now += 50;
+            all.extend(std::iter::from_fn(|| a.poll(*now)));
+            while let Some(out) = a.to_send() {
+                // Address and channel come first.
+                b.arrived(&delivered(&out[3..]));
+            }
+            all.extend(std::iter::from_fn(|| b.poll(*now)));
+            while let Some(out) = b.to_send() {
+                a.arrived(&delivered(&out[3..]));
+            }
+        }
+    }
+
+    #[test]
+    fn text_over_ipv6() {
+        let (mut a, mut b, mut now, mut all) = (Session::new(), Session::new(), 0, vec![]);
+        assert!(!a.say(2, b"x", 1, 0), "without a number");
+        a.set_me(3);
+        b.set_me(2);
+        assert!(a.say(2, "公園".as_bytes(), 0x1234_5678, 0) && !a.say(2, b"x", 1, 0));
+        carry(&mut a, &mut b, &mut now, &mut all);
+        let text = Shown::Received { text: "3番から 「公園」 (IPv6)".into(), rssi: Some(-57) };
+        assert_eq!(all, [text, Shown::Said { to: 2, result: Said::Taken }]);
+
+        // Nobody there.
+        assert!(a.say(9, b"x", 1, 0));
+        let end = (0..2000).find_map(|_| {
+            now += 50;
+            a.poll(now)
+        });
+        assert_eq!(end, Some(Shown::Said { to: 9, result: Said::NoAnswer }));
+    }
+
+    #[test]
+    fn answers_pings_with_its_number_only() {
+        let ping = Packet { home_count: SIX_KNOWN, ..Packet::ping(1, 3, 7, 0) }.encode();
+        let mut s = Session::new();
+        s.arrived(&delivered(&ping));
+        for t in 0..100 {
+            s.poll(t * 50);
+        }
+        assert_eq!(s.to_send(), None);
+        s.set_me(3);
+        s.arrived(&delivered(&ping));
+        for t in 100..200 {
+            s.poll(t * 50);
+        }
+        let pong = Packet::decode(&s.to_send().unwrap()[3..]).unwrap();
+        assert_eq!((pong.kind, pong.from, pong.to, pong.seq), (Kind::Pong, 3, 1, 7));
+        assert_eq!((pong.home_rssi, pong.home_count), (Some(-57), SIX_KNOWN));
     }
 }

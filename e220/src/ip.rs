@@ -1,5 +1,5 @@
-//! IPv4 over the modem: which packets may go on the air, and cutting them into
-//! radio packets.
+//! IP over the modem: which packets may go on the air, and cutting them into
+//! radio packets. For IPv6 the latter is in [`sixlowpan`].
 //!
 //! Station N (its modem address, 1 to 254) has the IP address NET.N. One radio
 //! packet is
@@ -20,6 +20,7 @@
 use alloc::vec::Vec;
 
 use crate::protocol::crc16;
+use crate::sixlowpan::{self, Ipv6};
 
 const HEAD: [u8; 2] = *b"LI";
 /// Bytes a radio packet needs besides the data.
@@ -175,29 +176,52 @@ pub fn lengthen(b: &[u8], net: [u8; 3], me: u8) -> Option<(u8, Vec<u8>)> {
 /// and not to or from something behind them. Only then the addresses can be
 /// left out, and an answer of the station is one of the destination.
 pub fn is_direct(packet: &[u8], from: u8) -> bool {
+    if let Some(p) = Ipv6::parse(packet) {
+        return sixlowpan::station(&p.source) == Some(from) && sixlowpan::station(&p.destination).is_some();
+    }
     Ip::parse(packet).is_some_and(|p| p.source[..3] == p.destination[..3] && p.source[3] == from)
+}
+
+pub fn is_ipv6(packet: &[u8]) -> bool {
+    packet.first().is_some_and(|b| b >> 4 == 6)
+}
+
+/// Protocol and data of an IP packet of either version.
+fn content(packet: &[u8]) -> Option<(u8, &[u8])> {
+    match Ipv6::parse(packet) {
+        Some(p) => Some((p.protocol, p.data)),
+        None => Ip::parse(packet).map(|p| (p.protocol, p.data)),
+    }
+}
+
+fn ports(protocol: u8, data: &[u8]) -> Option<(u16, u16)> {
+    let &[a, b, c, d, ..] = data else { return None };
+    matches!(protocol, TCP | UDP).then(|| (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d])))
 }
 
 /// Whether `packet` asks for an answer to a ping; false for the answer. None
 /// if it is something else.
 pub fn is_echo_request(packet: &[u8]) -> Option<bool> {
-    let p = Ip::parse(packet).filter(|p| p.protocol == ICMP)?;
-    match p.data.first() {
-        Some(8) => Some(true),
-        Some(0) => Some(false),
+    let (protocol, data) = content(packet)?;
+    match (protocol, data.first()?) {
+        (ICMP, 8) | (sixlowpan::ICMP, 128) => Some(true),
+        (ICMP, 0) | (sixlowpan::ICMP, 129) => Some(false),
         _ => None,
     }
 }
 
 /// Whether `packet` wants to begin a TCP connection.
 pub fn is_connect(packet: &[u8]) -> bool {
-    Ip::parse(packet).is_some_and(|p| p.protocol == TCP && p.data.get(13).is_some_and(|f| f & 0x12 == 2))
+    content(packet).is_some_and(|(p, data)| p == TCP && data.get(13).is_some_and(|f| f & 0x12 == 2))
 }
 
 /// Tells the sender of `packet` that it can't be delivered: with `closed`,
 /// because it isn't allowed, otherwise because the station isn't there. None
 /// for what must not be answered like that.
 pub fn unreachable(packet: &[u8], closed: bool) -> Option<Vec<u8>> {
+    if is_ipv6(packet) {
+        return sixlowpan::unreachable(packet, closed);
+    }
     let p = Ip::parse(packet)?;
     if p.protocol == ICMP && is_echo_request(packet) != Some(true) || p.destination[0] >= 224 || p.destination[3] == 255 {
         return None;
@@ -246,14 +270,19 @@ impl<'a> Ip<'a> {
     }
 
     fn ports(&self) -> Option<(u16, u16)> {
-        let &[a, b, c, d, ..] = self.data else { return None };
-        matches!(self.protocol, TCP | UDP).then(|| (u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d])))
+        ports(self.protocol, self.data)
     }
 
     fn harmless_icmp(&self) -> bool {
         // Echo and its answer, unreachable, time exceeded.
         self.protocol == ICMP && matches!(self.data.first(), Some(0 | 3 | 8 | 11))
     }
+}
+
+/// Echo and its answer, and errors. Not the search for neighbours and routers:
+/// the addresses say all, and anyone could answer.
+fn harmless_icmp6(p: &Ipv6) -> bool {
+    p.protocol == sixlowpan::ICMP && matches!(p.data.first(), Some(1..=4 | 128 | 129))
 }
 
 impl Filter {
@@ -265,19 +294,30 @@ impl Filter {
     /// The station this packet from the computer should go to. None for all
     /// that would only fill the air: broadcasts, multicasts, other networks.
     pub fn outgoing(&self, packet: &[u8]) -> Option<u8> {
+        let port = |(s, d)| self.ports.contains(&s) || self.ports.contains(&d);
+        if let Some(p) = Ipv6::parse(packet) {
+            let to = sixlowpan::station(&p.destination).filter(|&to| to != self.me)?;
+            let allowed = harmless_icmp6(&p) || ports(p.protocol, p.data).is_some_and(port);
+            return (sixlowpan::station(&p.source) == Some(self.me) && allowed).then_some(to);
+        }
         let p = Ip::parse(packet)?;
         let to = p.destination[3];
         let there = p.destination == self.ip(to) && !matches!(to, 0 | 255) && to != self.me;
-        let port = |(s, d)| self.ports.contains(&s) || self.ports.contains(&d);
         let allowed = p.harmless_icmp() || p.ports().is_some_and(port);
         (there && p.source == self.ip(self.me) && allowed).then_some(to)
     }
 
     /// Whether a packet that station `from` sent may reach the computer.
     pub fn incoming(&self, from: u8, packet: &[u8]) -> bool {
-        let Some(p) = Ip::parse(packet) else { return false };
         // To an open port, or an answer from one.
         let port = |(s, d)| self.ports.contains(&d) || self.ports.contains(&s) && d >= FIRST_DYNAMIC_PORT;
+        if let Some(p) = Ipv6::parse(packet) {
+            return sixlowpan::station(&p.source) == Some(from)
+                && from != self.me
+                && sixlowpan::station(&p.destination) == Some(self.me)
+                && (harmless_icmp6(&p) || ports(p.protocol, p.data).is_some_and(port));
+        }
+        let Some(p) = Ip::parse(packet) else { return false };
         p.source == self.ip(from)
             && from != self.me
             && p.destination == self.ip(self.me)
@@ -301,8 +341,8 @@ impl Repeats {
 
     /// Whether the same was sent within the window. If not, notes this one.
     pub fn check(&mut self, now_ms: u64, packet: &[u8]) -> bool {
-        let Some(p) = Ip::parse(packet).filter(|p| p.protocol == TCP) else { return false };
-        let (Some(&key), Some(&flags)) = (p.data.first_chunk::<12>(), p.data.get(13)) else { return false };
+        let Some((TCP, data)) = content(packet) else { return false };
+        let (Some(&key), Some(&flags)) = (data.first_chunk::<12>(), data.get(13)) else { return false };
         self.recent.retain(|r| now_ms < r.3 + self.window_ms);
         let known = self.recent.iter().any(|r| (r.0, r.1, r.2) == (key, flags, packet.len()));
         if !known {
@@ -314,7 +354,7 @@ impl Repeats {
 
 /// The Internet checksum over all parts, of which only the last may have an
 /// odd length. 0 over data that includes a correct one.
-fn checksum(parts: &[&[u8]]) -> u16 {
+pub(crate) fn checksum(parts: &[&[u8]]) -> u16 {
     let words = parts.iter().flat_map(|p| p.chunks(2));
     let sum: u32 = words.map(|w| (w[0] as u32) << 8 | w.get(1).copied().unwrap_or(0) as u32).sum();
     let sum = (sum & 0xFFFF) + (sum >> 16);
@@ -336,6 +376,9 @@ fn build(protocol: u8, source: [u8; 4], destination: [u8; 4], data: &[u8]) -> Op
 
 /// The answer to a ping, if `packet` is one.
 pub fn echo_reply(packet: &[u8]) -> Option<Vec<u8>> {
+    if is_ipv6(packet) {
+        return sixlowpan::echo_reply(packet);
+    }
     let p = Ip::parse(packet)?;
     let whole = checksum(&[p.header]) == 0 && checksum(&[p.data]) == 0;
     if !whole || p.protocol != ICMP || p.data.len() < 8 || p.data[..2] != [8, 0] {
@@ -604,5 +647,28 @@ mod tests {
         let mut long = udp(2, 1, 40000, 5000);
         long.push(0);
         assert!(!f.incoming(2, &long));
+    }
+
+    #[test]
+    fn ipv6_is_filtered_too() {
+        use sixlowpan::{address, build, udp_packet, ICMP};
+        let f = filter(2);
+        let udp = |from, to, s, d| udp_packet((address(from), s), (address(to), d), b"x").unwrap();
+        assert_eq!(f.outgoing(&udp(2, 1, 40000, 5000)), Some(1));
+        assert_eq!(f.outgoing(&udp(2, 1, 40000, 53)), None);
+        assert_eq!((f.outgoing(&udp(3, 1, 40000, 5000)), f.outgoing(&udp(2, 2, 40000, 5000))), (None, None));
+        assert!(f.incoming(1, &udp(1, 2, 40000, 5000)) && f.incoming(1, &udp(1, 2, 5000, 40000)));
+        assert!(!f.incoming(3, &udp(1, 2, 40000, 5000)) && !f.incoming(1, &udp(1, 3, 40000, 5000)));
+        assert!(!f.incoming(1, &udp(1, 2, 5000, 22)));
+        // Router and neighbour solicitation, as Linux sends them by itself.
+        let all = [0xFF, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
+        assert_eq!(f.outgoing(&build(ICMP, address(2), all, &[133, 0, 0, 0]).unwrap()), None);
+        assert!(!f.incoming(1, &build(ICMP, address(1), address(2), &[135, 0, 0, 0]).unwrap()));
+        let ping = build(ICMP, address(2), address(1), &[128, 0, 0, 0]).unwrap();
+        assert_eq!((f.outgoing(&ping), is_echo_request(&ping), is_direct(&ping, 2)), (Some(1), Some(true), true));
+        let syn = build(TCP, address(2), address(1), &[1, 2, 0x13, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0x50, 2]).unwrap();
+        assert!(is_connect(&syn));
+        let mut r = Repeats::new(1000);
+        assert_eq!((r.check(0, &syn), r.check(10, &syn)), (false, true));
     }
 }

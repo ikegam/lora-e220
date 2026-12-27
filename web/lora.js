@@ -101,6 +101,17 @@ export class Dongle {
   // To everyone, without an answer. False: too early for another one.
   beacon(value, seq) { return this.rust.beacon(performance.now(), value, seq) === 1; }
 
+  // This dongle's number. From then on Rust answers what is sent to it, IPv6 too.
+  me(n) { this.rust.set_me(n); }
+
+  // A text over IPv6; show() gets kind 6 when it is known what became of it.
+  say(to, text) {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length > 1024) return false;
+    this.#buffer(bytes.length).set(bytes);
+    return this.rust.say(to, bytes.length, Math.random() * 2 ** 32 >>> 0, Math.floor(Date.now() / 1000)) === 1;
+  }
+
   async #receive(show) {
     for (;;) {
       const bytes = await this.link.read();

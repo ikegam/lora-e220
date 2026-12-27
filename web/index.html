@@ -12,6 +12,7 @@ button{font:inherit;padding:12px 20px;min-height:48px;margin:0 4px 8px 0}
 #beacon p{margin:4px 0}
 #beacon,#count,#saved{font-variant-numeric:tabular-nums}
 input[type=number]{font:inherit;width:4em;padding:10px;margin-right:12px}
+input[type=text]{font:inherit;box-sizing:border-box;width:100%;padding:10px;margin-bottom:8px}
 input[type=checkbox]{width:24px;height:24px;vertical-align:middle}
 label{white-space:nowrap}
 h2{font-size:1.1rem;margin:24px 0 8px}
@@ -22,7 +23,7 @@ li{border-top:1px solid #8886;padding:8px 0}
 .error{color:light-dark(#b00020,#ff8a80)}
 </style>
 <h1>LoRa受信</h1>
-<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波を出すのは、ビーコンを送る間と、pingのときだけです。使う間は、この画面を開いたままにしてください。</p>
+<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波を出すのは、ビーコン、ping、文字を送るときと、自分の番号あてのpingや文字に返事をするときだけです。使う間は、この画面を開いたままにしてください。</p>
 <button id="connect">ドングルをつなぐ</button>
 <p id="state" role="status">まだつないでいません</p>
 <div id="beacon">
@@ -40,6 +41,10 @@ li{border-top:1px solid #8886;padding:8px 0}
 <label>相手 <input id="peer" type="number" min="1" max="254" inputmode="numeric"></label></p>
 <button id="ping" disabled>ping</button> <label><input id="repeat" type="checkbox"> 5秒おきにくり返す</label>
 <p id="pong" role="status">自分の番号は、つないだドングルのラベルの番号です</p>
+<h2>文字を送る (IPv6)</h2>
+<p><label for="text">上の「相手」の番号へ、40字まで</label><input id="text" type="text" maxlength="40"></p>
+<button id="say" disabled>送る</button>
+<p id="said" role="status">自分の番号を入れると、このスマホもIPv6の局になり、pingや文字を受け取れます</p>
 <p id="place">位置: まだ</p>
 <p><span id="count">0</span>個 受信 (ビーコン以外も含む)</p>
 <ul id="log"></ul>
@@ -49,8 +54,8 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="saving" role="status"></p>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, choose, load } from './lora.js?4';
-import { Beacons, Pings, Sender, Store, csv } from './track.js?4';
+import { Dongle, choose, load } from './lora.js?5';
+import { Beacons, Pings, Sender, Store, csv } from './track.js?5';
 const rust = load();
 const store = Store.open();
 const $ = id => document.getElementById(id);
@@ -147,11 +152,28 @@ for (const id of ['me', 'peer']) {
   $(id).onchange = () => { try { localStorage.setItem(`lora-${id}`, $(id).value); } catch { /* same */ } };
 }
 
+// The same as a `coap post` to that station, made by the driver in Rust.
+let saying = false;
+function said(text, error = false) { $('said').textContent = text; $('said').className = error ? 'error' : ''; }
+function tellMe() { const n = $('me').valueAsNumber; port?.me(Number.isInteger(n) && n >= 1 && n <= 254 ? n : 0); }
+$('me').addEventListener('change', tellMe);
+$('say').onclick = () => {
+  const n = numbers(), text = $('text').value.trim();
+  if (!n) return said('上の自分と相手の番号を、1〜254の違う数で入れてください', true);
+  if (!text) return said('文字を入れてください', true);
+  tellMe();
+  if (!port || !port.say(n.peer, text)) return said('送れません。文字を短くするか、前の分が終わるのを待ってください', true);
+  saying = true;
+  said(`${n.peer}番へ送っています…`);
+  note(`${n.peer}番へ 「${text}」`);
+  keep('text-sent', { peer: n.peer, text });
+};
+
 // The value is our own number, so that the other side can tell who sends.
 const sender = new Sender();
 setInterval(() => {
   const now = performance.now();
-  if (!$('send').checked || !port || $('ping').disabled || pings.waiting || !sender.due(now)) return;
+  if (!$('send').checked || !port || $('ping').disabled || pings.waiting || saying || !sender.due(now)) return;
   const me = $('me').valueAsNumber;
   if (!Number.isInteger(me) || me < 1 || me > 15) {
     $('send').checked = false;
@@ -173,12 +195,21 @@ async function run(link) {
   watchPlace();
   navigator.storage?.persist?.().catch(() => {});
   keep('start');
-  $('ping').disabled = false;
+  tellMe();
+  $('ping').disabled = $('say').disabled = false;
   let silent = false;
   await port.run((kind, text, level) => {
     if (kind === 2) return state(`受信中。まわりの雑音 ${level}dBm`);
     if (kind === 3) { silent = true; return state('USBはつながりましたが、モデムの返事がありません。スイッチが2つともONか見てください', true); }
     if (silent) { silent = false; state('受信中'); } // only its answer was lost
+    if (kind === 6) {
+      const [to, result] = text.split(' ').map(Number);
+      const what = ['返事がありません', '届きました', '断られました'][result];
+      saying = false;
+      said(`${to}番: ${what}`, result !== 1);
+      keep(result === 1 ? 'text-taken' : 'text-failed', { peer: to });
+      return show(`${to}番への文字: ${what}`);
+    }
     const rssi = level || null; // 0: too close to measure
     $('count').textContent = ++count;
     if (kind === 4) {
@@ -216,8 +247,9 @@ $('connect').onclick = async () => {
     try { await port?.close(); } catch { /* already gone */ }
     port = null;
     pings.waiting = null;
+    saying = false;
   }
-  $('ping').disabled = true;
+  $('ping').disabled = $('say').disabled = true;
   $('connect').disabled = false;
 };
 $('csv').onclick = async () => {

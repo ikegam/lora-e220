@@ -1,8 +1,8 @@
 # スマホのChromeでドングルを使う
 
-[ページを開く](https://ikegam.github.io/lora-e220/web/)。ChromeでドングルをUSBにつないで使う。電波を出すのは、ビーコンを送る間と、lorapingのときだけ。Androidでは直接USBを、PCではシリアルポート (Web Serial) を使う。PCで`lora0`などが使っているドングルは選ばないこと。
+[ページを開く](https://ikegam.github.io/lora-e220/web/)。ChromeでドングルをUSBにつないで使う。電波を出すのは、ビーコン、loraping、文字を送るときと、自分の番号あてのpingや文字に返事をするときだけ。Androidでは直接USBを、PCではシリアルポート (Web Serial) を使う。PCで`lora0`などが使っているドングルは選ばないこと。
 
-- `rust/`: [`e220`](../e220/) ドライバをWebAssemblyにする部分。モデムとCH340の扱いは、すべてここ
+- `rust/`: [`e220`](../e220/) ドライバをWebAssemblyにする部分。モデムとCH340、IPv6 (6LoWPAN) とCoAPの扱いは、すべてここ
 - `lora.js`: WebUSB、Web Serialとの受け渡し
 - `track.js`: ビーコンの受信率、保存する記録、CSV
 - `index.html`: 画面
@@ -18,6 +18,11 @@
 
 ### loraping
 往復できるかを、IPを通さずに確かめる (arpingのように)。自分のドングルと相手の番号 (ラベルの番号) を入れて「ping」を押すと、往復の時間と、両側での強さが出る。返事をするのは、`lora0` が上がっているPCだけで、Tab5は返事をしない。自分の番号が違うと、返事は届かない。
+
+### 文字を送る (IPv6)
+「自分の番号」を入れると、スマホもIPv6の局になる ([6LoWPAN](../docs/stack.md#ipv6-6lowpan))。アドレスは `fd0a:dc00:e220::ff:fe00:番号` (16進)。「相手」の `lora-home` に、CoAPで文字を送れる。相手も新しい版で、ufwが5683番を通していることが要る。返事がなければ2回まで送り直し、結果を画面と記録に残す。
+
+PCからスマホへは `ping fd0a:dc00:e220::ff:fe00:3` や `e220 coap post '[fd0a:dc00:e220::ff:fe00:3]/msg' こんにちは`。届くのは、ページでドングルをつないでいる間だけ。
 
 記録はそのブラウザの中だけに保存し、ページを閉じても残る。どこにも送らない。**CSVには自宅などの位置が入るので、公開しない。**
 

@@ -63,7 +63,7 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 `send` は同じ値を送り続け、`listen` は受信率と、値が確定したかを1画面に出す。ドングルを抜いても、挿し直せば続ける。`send` のサービスは `lora-beacon.service` で、`lora0` の上で動く (`e220 loraping --beacon 9` と同じ)。`lora0` を止めずに聞くのは `e220 loraping --listen`。手順は [exp/15](../exp/15-one-way-beacon.md)。
 
 ### IPを運ぶ (`net`)
-`net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--l2` を付けると、IPを通さないpingと速度測定に自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/13-ip-over-lora.md)、設計は [docs/stack.md](../docs/stack.md)。
+`net` は、IPv4とIPv6 (6LoWPANで圧縮) を電波で運ぶネットワークインターフェースを作る。`--l2` を付けると、IPを通さないpingと速度測定に自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/13-ip-over-lora.md)、設計は [docs/stack.md](../docs/stack.md)。
 
 ライブラリの `coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリと `e220 home` が使う。[exp/14](../exp/14-coap.md)。
 

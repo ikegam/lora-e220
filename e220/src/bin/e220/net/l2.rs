@@ -23,7 +23,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 use e220::beacon::{Beacon, MAX};
-use e220::protocol::{Kind, Packet, Text};
+use e220::protocol::{Kind, Packet, SHORT_KNOWN, SIX_KNOWN, Text};
 use e220::{Frame, BROADCAST};
 
 use super::bench::Run;
@@ -35,9 +35,6 @@ use crate::{hex, level, random, unix, Result};
 const ANSWER_AGE_MS: u64 = 1500;
 /// For the answer to our ping. The other side may be sending.
 pub const WAIT_MS: u64 = 3000;
-/// In a ping, and in the answer to such a ping, where the count is: this
-/// station knows what `ip::shorten` makes.
-pub const SHORT_KNOWN: u16 = 0xCA01;
 /// Each question about the noise loses the packet that is arriving just then:
 /// about 1 in 200 at this pace.
 const ASK_MS: u64 = 60_000;
@@ -259,7 +256,9 @@ impl L2 {
                 self.count = self.count.wrapping_add(1);
                 println!("ping from {}, {}", p.from, level(rssi));
                 let (from, to) = (self.me, p.from);
-                let home_count = if p.home_count == SHORT_KNOWN { SHORT_KNOWN } else { self.count };
+                // Old versions know only the first mark, and only as an answer.
+                let known = [SHORT_KNOWN, SIX_KNOWN].contains(&p.home_count);
+                let home_count = if known { p.home_count } else { self.count };
                 let pong = Packet { kind: Kind::Pong, from, to, home_rssi: rssi, home_count, ..*p };
                 self.pongs.push_back((now, pong));
                 self.tell_watchers(&format!("ping {} {} {} {}", p.from, p.seq, rssi.unwrap_or(0), self.count));
@@ -295,7 +294,7 @@ impl L2 {
     }
 
     pub fn ping(&self, to: u8, seq: u16) -> Vec<u8> {
-        Packet { home_count: SHORT_KNOWN, ..Packet::ping(self.me, to, seq, unix()) }.encode().to_vec()
+        Packet { home_count: SIX_KNOWN, ..Packet::ping(self.me, to, seq, unix()) }.encode().to_vec()
     }
 
     /// The next beacon. Nobody waits for it, so it can let others finish.

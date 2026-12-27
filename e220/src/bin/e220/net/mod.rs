@@ -7,11 +7,13 @@ mod l2;
 mod shape;
 
 use std::collections::VecDeque;
+use std::net::Ipv6Addr;
 use std::os::fd::AsRawFd;
 
 use e220::ip::{self, Assembler, Filter, Piece, Repeats};
 use e220::linux::{wait_any, SerialPort, Tun};
 use e220::protocol::{Kind, Packet, Text, LEN};
+use e220::sixlowpan;
 use e220::{Config, Error, Event, Frame, MayLosePacket, Modem, Target, BROADCAST, GAP_MS};
 
 use bench::Bench;
@@ -54,7 +56,7 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
     let mut tun = Tun::open(&name)
         .map_err(|e| format!("{name}: {e} (does it exist, and is it yours? See exp/13-ip-over-lora.md)"))?;
     let mut l2 = socket.map(|path| L2::new(me, Some(path))).transpose()?;
-    println!("{name}: {a}.{b}.{c}.{me}, packets up to {mtu} bytes, ports {:?}", filter.ports);
+    println!("{name}: {a}.{b}.{c}.{me} (packets up to {mtu} bytes) and {}, ports {:?}", Ipv6Addr::from(sixlowpan::address(me)), filter.ports);
 
     let mut fds = vec![modem.transport().as_raw_fd()];
     fds.push(tun.as_raw_fd());
@@ -64,7 +66,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
     let turn = config.rate.airtime_us(90) as u64 / 1000 + 250;
     let mut repeats = Repeats::new(3 * hold);
     let now = clock();
-    let (mut assembler, mut pieces, mut id) = (Assembler::default(), VecDeque::new(), random() as u8);
+    let (mut assembler, mut pieces, mut id) = (Assembler::default(), VecDeque::new(), random() as u16);
+    let mut six = sixlowpan::Assembler::default();
     // `send_at` is for IP and beacons only: the other answers can't wait.
     let (mut send_at, mut bench_at, mut busy_until, mut ip_idle_at) = (0, 0, 0, 0);
     // Who sent the last ping, for a test that doesn't say who asks.
@@ -114,7 +117,13 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
             let Event::Received { item: Frame::Packet(p), .. } = e else { continue };
             busy_until = t + 100;
             let whole = ip::lengthen(&p.data, filter.net, me).filter(|_| p.to != Some(BROADCAST));
-            match whole.map_or_else(|| assembler.feed(&p.data), |(from, packet)| Piece::Done { from, packet }) {
+            let piece = match whole {
+                Some((from, packet)) => Piece::Done { from, packet },
+                // The addresses that were left out are only right for us.
+                None if p.to != Some(BROADCAST) && sixlowpan::sender(&p.data).is_some() => six.feed(&p.data, me),
+                None => assembler.feed(&p.data),
+            };
+            match piece {
                 Piece::More => {
                     send_at = t + hold;
                     ip_idle_at = t + IP_IDLE_MS;
@@ -250,6 +259,7 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 Some(action) => action,
                 None => {
                     let Some(n) = tun.read(&mut buf)? else { break };
+                    sixlowpan::clear_flow_label(&mut buf[..n]);
                     let packet = &buf[..n];
                     let Some(to) = filter.outgoing(packet) else {
                         // Better than to let the program wait for nothing.
@@ -285,8 +295,16 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 }
                 Action::Send(to, packet) => (to, packet),
             };
+            // Without the socket nobody asks what the others know: then it is up
+            // to the user.
+            if ip::is_ipv6(&packet) && l2.is_some() && !shaper.knows_six(to) {
+                if let Some(answer) = ip::unreachable(&packet, false) {
+                    tun.write(&answer)?;
+                }
+                continue;
+            }
             id = id.wrapping_add(1);
-            match shape::pieces(&packet, me, id, max, shaper.knows_short(to)) {
+            match shape::pieces(&packet, me, to, id, max, shaper.knows_short(to)) {
                 Some(p) => {
                     let air: usize = p.iter().map(Vec::len).sum();
                     println!("-> {to} {} bytes, {air} in {} on air", packet.len(), p.len());

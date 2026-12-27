@@ -23,7 +23,7 @@ r4: {
 r3: {
   class: row
   n: "L3" {class: [name; l3]; style.fill: "#444444"}
-  tun: "IPv4   lora0 (TUN)   10.220.0.番号" {class: l3; width: 560}
+  tun: "IPv4、IPv6   lora0 (TUN)\n10.220.0.番号、fd0a:dc00:e220::ff:fe00:番号" {class: l3; width: 560}
   socket: "lora0.l2\n(ソケット。IPを通らない)" {class: l3; width: 440; style: {fill: "#ffffff"; stroke-dash: 4}}
 }
 r2: {
@@ -36,7 +36,7 @@ r2: {
       ip: {
         class: col
         save: "節約: 代わりに答える、返事を取っておく" {class: l2; width: 560; height: 90}
-        carry: "IPを運ぶ: 選別、短縮、分割と組み立て\nLI、LC" {class: l2; width: 560; height: 90}
+        carry: "IPを運ぶ: 選別、短縮、分割と組み立て\nLI、LC、L6 (6LoWPAN)" {class: l2; width: 560; height: 90}
       }
       ext: "L2の機能\nping (LR)、ビーコン (V)、速度測定 (LB)" {class: l2; width: 440; height: 180}
     }

@@ -20,9 +20,10 @@ pub fn run(args: &[String]) -> Result<()> {
         _ => return Err(USAGE.into()),
     };
     let (host, path) = target.trim_start_matches("coap://").split_once('/').ok_or("HOST/status のように書きます")?;
+    let host = host.trim_start_matches('[').trim_end_matches(']');
     let address = (host, PORT).to_socket_addrs().map_err(|e| format!("{host}: {e}"))?;
-    let address = address.into_iter().find(SocketAddr::is_ipv4).ok_or("IPv4のアドレスがありません")?;
-    let socket = UdpSocket::bind("0.0.0.0:0")?;
+    let address = address.into_iter().min_by_key(SocketAddr::is_ipv6).ok_or("アドレスがありません")?;
+    let socket = UdpSocket::bind(if address.is_ipv6() { "[::]:0" } else { "0.0.0.0:0" })?;
     socket.connect(address)?;
     socket.set_read_timeout(Some(Duration::from_millis(100)))?;
 

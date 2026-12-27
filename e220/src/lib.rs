@@ -9,6 +9,7 @@
 //! - [`beacon`] has the packet of the one-way test at the edge of the range.
 //! - [`coap`] has text messages over CoAP, with a queue for those that wait.
 //! - [`ip`] carries IPv4 packets, for a network interface.
+//! - [`sixlowpan`] does the same for IPv6, compressed as 6LoWPAN.
 //! - [`protocol`] has the packets of the range test and text messages.
 //!
 //! Where a comment names `exp/NN`, the behaviour was measured on hardware and
@@ -29,6 +30,7 @@ pub mod linux;
 mod modem;
 pub mod protocol;
 mod radio;
+pub mod sixlowpan;
 mod transport;
 
 pub use config::{Baud, Config, ConfigError, PacketSize, Power, Strict, WakeDelay, WorPeriod};

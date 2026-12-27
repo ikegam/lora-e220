@@ -1,18 +1,23 @@
 //! The sending side. Runs unattended: whatever happens to the dongle, it
 //! goes on as soon as possible.
 
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use e220::beacon::{Beacon, LEN, MAX};
 use e220::linux::SerialPort;
 use e220::{Config, Error, Event, MayLosePacket, Modem, Target, BROADCAST};
 
-use super::{every, JITTER};
+use super::{every, interval};
 use crate::logs::{unix_ms, Local, Logs};
 use crate::{catch_stop, clock, random, stopped, Args, Result};
 
 const HEADER: &str = "unix_ms\ttime\tevent\tseq\tvalue\n";
 const RETRY: Duration = Duration::from_secs(2);
+
+/// Sends until stopped, or until the connection fails.
+type Session = Box<dyn FnOnce(&mut Sender) -> Result<()>>;
 
 struct Sender {
     config: Config,
@@ -38,6 +43,7 @@ enum Waiting {
 
 pub fn run(args: &mut Args) -> Result<()> {
     let port = args.port()?;
+    let shared = args.text("shared").is_some();
     let value = args.needed("value")?;
     if value > MAX {
         return Err(format!("--value must be 0 to {MAX}").into());
@@ -60,14 +66,20 @@ pub fn run(args: &mut Args) -> Result<()> {
     s.log("start");
     let mut told = false;
     while !stopped() {
-        match SerialPort::open(&port, config.baud) {
-            Ok(serial) => {
+        let session: std::io::Result<Session> = if shared {
+            UnixStream::connect(&port).map(|socket| Box::new(|s: &mut Sender| s.shared(socket)) as _)
+        } else {
+            SerialPort::open(&port, config.baud).map(|serial| Box::new(|s: &mut Sender| s.session(serial)) as _)
+        };
+        let what = if shared { "lora0" } else { "ドングル" };
+        match session {
+            Ok(session) => {
                 told = false;
-                println!("ドングルにつながった");
+                println!("{what}につながった");
                 s.log("connect");
-                match s.session(serial) {
+                match session(&mut s) {
                     Ok(()) => break,
-                    Err(e) => println!("ドングルが外れた: {e}"),
+                    Err(e) => println!("{what}が外れた: {e}"),
                 }
                 s.log("disconnect");
             }
@@ -123,7 +135,7 @@ impl Sender {
                 };
                 match result {
                     Ok(()) => {
-                        next = t + self.interval();
+                        next = t + interval(self.every_ms);
                         silent = self.config.strict.is_none();
                     }
                     Err(Error::FlagsUnknown) => match modem.ask_status(t, MayLosePacket) {
@@ -141,9 +153,25 @@ impl Sender {
         Ok(())
     }
 
-    fn interval(&self) -> u64 {
-        let spread = (2.0 * JITTER * self.every_ms as f64) as u64;
-        self.every_ms - spread / 2 + random() as u64 % (spread + 1)
+    /// The same, but `net` sends, and tells what became of each.
+    fn shared(&mut self, socket: UnixStream) -> Result<()> {
+        socket.set_read_timeout(Some(Duration::from_millis(200)))?;
+        writeln!(&socket, "beacon {} {} {}", self.value, self.every_ms, self.seq)?;
+        let (mut lines, mut line) = (BufReader::new(socket), String::new());
+        while !stopped() {
+            match lines.read_line(&mut line) {
+                Ok(0) => return Err("lora0 が止まった".into()),
+                Ok(_) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => continue,
+                Err(e) => return Err(e.into()),
+            }
+            let words: Vec<_> = line.split_whitespace().collect();
+            let [event, seq, at] = words[..] else { return Err(line.into()) };
+            self.seq = seq.parse()?;
+            self.done(at.parse()?, event);
+            line.clear();
+        }
+        Ok(())
     }
 
     fn done(&mut self, at_ms: u64, event: &str) {

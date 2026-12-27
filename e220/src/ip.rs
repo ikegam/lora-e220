@@ -105,6 +105,104 @@ impl Assembler {
     }
 }
 
+const SHORT: [u8; 2] = *b"LC";
+/// CoAP, for which the ports need no bytes.
+const COAP: u16 = 5683;
+
+/// `packet` as one short radio packet, without what the other side knows or can
+/// work out: the IP header, and the UDP length and checksum. None if it holds
+/// something that would get lost, or is too long. Only for stations that said
+/// they know this form.
+///
+/// ```text
+/// 'L' 'C'  from  form  [ports] data ...  CRC-16 of all before
+/// ```
+///
+/// Form 0 to 3 is UDP; bit 0: the source port follows, bit 1: the destination
+/// port follows, otherwise it is 5683. Form 4 has the protocol instead of ports.
+pub fn shorten(packet: &[u8], from: u8, max: usize) -> Option<Vec<u8>> {
+    let p = Ip::parse(packet)?;
+    // As Linux makes them: no options, no type of service, 64 hops.
+    if p.header.len() != 20 || p.header[1] != 0 || p.header[8] != 64 || checksum(&[p.header]) != 0 {
+        return None;
+    }
+    let mut b = Vec::with_capacity(packet.len());
+    b.extend(SHORT);
+    b.push(from);
+    if p.protocol == UDP {
+        let d = datagram(packet)?;
+        let (source, destination) = (d.source.1, d.destination.1);
+        b.push((source != COAP) as u8 | ((destination != COAP) as u8) << 1);
+        for port in [source, destination].into_iter().filter(|&n| n != COAP) {
+            b.extend(port.to_be_bytes());
+        }
+        b.extend(d.data);
+    } else {
+        b.extend([4, p.protocol]);
+        b.extend(p.data);
+    }
+    b.extend(crc16(&b).to_be_bytes());
+    (b.len() <= max).then_some(b)
+}
+
+/// The sender and the IP packet that [`shorten`] was given, for station `me`.
+pub fn lengthen(b: &[u8], net: [u8; 3], me: u8) -> Option<(u8, Vec<u8>)> {
+    let (body, crc) = b.split_last_chunk::<2>()?;
+    let &[a, l, from, form, ref rest @ ..] = body else { return None };
+    if [a, l] != SHORT || crc16(body) != u16::from_be_bytes(*crc) {
+        return None;
+    }
+    let ip = |n| [net[0], net[1], net[2], n];
+    if form == 4 {
+        let (&protocol, data) = rest.split_first()?;
+        return Some((from, build(protocol, ip(from), ip(me), data)?));
+    }
+    let mut rest = rest;
+    let mut port = |given: bool| {
+        if !given {
+            return Some(COAP);
+        }
+        let (n, after) = rest.split_first_chunk::<2>()?;
+        rest = after;
+        Some(u16::from_be_bytes(*n))
+    };
+    let (source, destination) = (port(form & 1 != 0)?, port(form & 2 != 0)?);
+    (form < 4).then_some(())?;
+    Some((from, udp_packet((ip(from), source), (ip(me), destination), rest)?))
+}
+
+/// Whether `packet` asks for an answer to a ping; false for the answer. None
+/// if it is something else.
+pub fn is_echo_request(packet: &[u8]) -> Option<bool> {
+    let p = Ip::parse(packet).filter(|p| p.protocol == ICMP)?;
+    match p.data.first() {
+        Some(8) => Some(true),
+        Some(0) => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether `packet` wants to begin a TCP connection.
+pub fn is_connect(packet: &[u8]) -> bool {
+    Ip::parse(packet).is_some_and(|p| p.protocol == TCP && p.data.get(13).is_some_and(|f| f & 0x12 == 2))
+}
+
+/// Tells the sender of `packet` that it can't be delivered: with `closed`,
+/// because it isn't allowed, otherwise because the station isn't there. None
+/// for what must not be answered like that.
+pub fn unreachable(packet: &[u8], closed: bool) -> Option<Vec<u8>> {
+    let p = Ip::parse(packet)?;
+    if p.protocol == ICMP && is_echo_request(packet) != Some(true) || p.destination[0] >= 224 || p.destination[3] == 255 {
+        return None;
+    }
+    let mut data = alloc::vec![3, if closed { 13 } else { 1 }, 0, 0, 0, 0, 0, 0];
+    data.extend(p.header);
+    data.extend(p.data.iter().take(8));
+    let sum = checksum(&[&data]);
+    data[2..4].copy_from_slice(&sum.to_be_bytes());
+    build(ICMP, p.destination, p.source, &data)
+}
+
 /// Decides what goes on the air and what comes in.
 pub struct Filter {
     pub net: [u8; 3],
@@ -355,6 +453,44 @@ mod tests {
 
     const A: [u8; 4] = [10, 220, 0, 1];
     const B: [u8; 4] = [10, 220, 0, 3];
+
+    #[test]
+    fn short_form_there_and_back() {
+        for (source, destination, size) in [(5683, 5683, 6), (40000, 5683, 8), (5683, 40000, 8), (40000, 5000, 10)] {
+            let p = udp_packet((A, source), (B, destination), b"hello").unwrap();
+            let short = shorten(&p, 1, 197).unwrap();
+            assert_eq!(short.len(), size + 5);
+            assert_eq!(lengthen(&short, [10, 220, 0], 3), Some((1, p)));
+            assert_eq!(Assembler::default().feed(&short), Piece::Other);
+            for i in 0..short.len() {
+                let mut bad = short.clone();
+                bad[i] ^= 4;
+                assert_eq!(lengthen(&bad, [10, 220, 0], 3), None);
+                assert_eq!(lengthen(&short[..i], [10, 220, 0], 3), None);
+            }
+        }
+        let tcp = build(TCP, A, B, &[7; 32]).unwrap();
+        assert_eq!(lengthen(&shorten(&tcp, 1, 197).unwrap(), [10, 220, 0], 3), Some((1, tcp.clone())));
+        // Too long, or with something that would get lost.
+        assert_eq!(shorten(&tcp, 1, 38), None);
+        for (at, value) in [(1, 0x10), (8, 1)] {
+            let mut other = tcp.clone();
+            other[at] = value;
+            assert_eq!(shorten(&other, 1, 197), None);
+        }
+    }
+
+    #[test]
+    fn unreachable_is_told() {
+        let p = udp_packet((A, 40000), (B, 53), b"hello").unwrap();
+        let u = unreachable(&p, true).unwrap();
+        assert_eq!((&u[12..16], &u[16..20], &u[20..22]), (&B[..], &A[..], &[3, 13][..]));
+        assert_eq!(&u[28..], &p[..28]);
+        assert_eq!((checksum(&[&u[..20]]), checksum(&[&u[20..]])), (0, 0));
+        assert_eq!(unreachable(&u, false), None, "not about another one");
+        let all = udp_packet((A, 1), ([10, 220, 0, 255], 53), b"").unwrap();
+        assert_eq!(unreachable(&all, true), None);
+    }
 
     #[test]
     fn checksums_as_in_a_known_packet() {

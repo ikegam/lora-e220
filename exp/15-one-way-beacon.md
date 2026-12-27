@@ -1,7 +1,7 @@
 # 15 約6km先へ、4ビットを一方通行で送る
 
 - 趣旨: 届くかどうかの限界か、それより遠い約6kmで、1日中くり返せば4ビットだけでも届くかを知る
-- 状態: **準備完了、測定は12/28** (2026-12-26に机の上で予行演習済み)
+- 状態: **準備完了、測定は12/28** (2026-12-26に机の上で予行演習済み。その後、`lora0` のL2の機能を使う形に変えた)
 - 条件: 2番 (session) が送り、1番 (lager) が受ける。SF9/125kHz、CH0、13dBm、Strict Mode。ふだんの設定のままで、DIPはON・ON
 - **成功の条件: 60分以内に4ビットを受け取る**
 
@@ -23,7 +23,14 @@
 | 3000回に1回 | 0.6 | 45% | 12% |
 
 ## 当日の手順
-プログラムとサービスは、どちらのPCにも入れてある。
+送る側も受ける側も、`lora0` を動かしたまま、そのL2の機能を使う ([設計](../docs/stack.md))。家のPCには入れてある。**会社のPC (lager) は、出かける前に新しい版にする:**
+```sh
+cd ~/work/lora-e220
+git pull
+e220/install.sh          # そのPCの画面の前の端末で (ssh越しだと、nmcliが断られる)
+e220 loraping 2          # 家のPCが答えれば、準備完了
+```
+`~/.config/lora0.conf` の `PORT` が前のUSBの口のままなら、先に `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` に直す。
 
 ### 1. 家のPC (session)、出かける前
 電源につなぎ、ログインしたままにする (画面のロックはよい。ログアウトすると止まる)。ドングルは挿したまま。
@@ -33,31 +40,36 @@ systemctl --user start lora-beacon
 systemd-inhibit --list | grep lora-beacon                   # 1行出れば、ふたを閉じても眠らない
 journalctl --user -fu lora-beacon                           # 「送信」が増えるのを見て、Ctrl-C
 ```
-`lora0` は自動で止まり、`lora-beacon` を止めるまでは、ドングルを挿し直しても始まらない。**再起動したりログインし直したりすると `lora0` に戻る**ので、`systemctl --user start lora-beacon` からやり直す。
+ビーコンは `lora0` の上で動き、pingや文字も同時に使える。ほかの通信の間は待つので、**測定中はこのPCからほかの電波を出さない**ほうが、間隔がそろう。ドングルを抜いても、挿し直せば続ける。**再起動したりログインし直したりすると、`lora0` だけが動く**ので、`systemctl --user start lora-beacon` からやり直す。
 
 ### 2. 会社のPC (lager)
-ドングルを1つ挿して、このフォルダで動かす。ネットワークは要らない。
+ドングルを1つ挿して、このフォルダで動かす。インターネットは要らない。
 ```sh
 cd ~/work/lora-e220
-systemctl --user disable --now lora-home lora0
 systemd-inhibit --what=sleep:idle:handle-lid-switch \
-  e220 beacon listen /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
+  ~/.local/bin/e220 loraping --listen
 ```
-- **`lora-home` と `lora0` は、`stop` ではなく `disable --now` で両方止める。** `stop` だけだと、ドングルを挿し直したりPCを再起動したりしたときに動きだし、ドングルを取る
+- `lora0` は動かしたままでよい。聞いている間、このPCは何も送らない。ドングルを挿し直しても、続きから聞く
 - ドングルを置いたら、場所の名前 (例: `窓1 右`) を打ってEnter。場所ごとに、聞いた時間と受信率が分かれる。同じ名前を打つと、前の続きになる
 - 1か所で10分以上は待つ。受かるたびに音が鳴る
-- 2つ挿すなら、ポートを `/dev/ttyUSB0 /dev/ttyUSB1` のように並べる。同じ電波は1回と数える
+- 2つ挿すなら、`lora0` を通さない: `systemctl --user disable --now lora-home lora0` のあと、`e220 beacon listen /dev/ttyUSB0 /dev/ttyUSB1` のようにポートを並べる (戻すときは `enable --now`)。同じ電波は1回と数える
 - Ctrl-Cで終わり、まとめが出る。記録は `logs/beacon-listen-日付.tsv` にその場で書かれるので、途中でPCが止まっても残る。画面の数は、起動し直すと0に戻る
 
 ### 3. 終わったら
 ```sh
-systemctl --user enable --now lora0 lora-home                       # 会社のPC
-systemctl --user stop lora-beacon; systemctl --user start lora0     # 家のPC
+# 会社のPCは、Ctrl-Cだけでよい
+systemctl --user stop lora-beacon                                    # 家のPC
 ```
 家で送った数は `cut -f3 ~/work/lora-e220/logs/beacon-send-*.tsv | sort | uniq -c`、送った値は `~/.config/lora-beacon.conf`。
 
 ### 向きを逆にするとき
-会社で `e220 beacon send ポート --value 9`、家では出かける前に `systemctl --user disable --now lora0; . ~/.config/lora0.conf; systemd-run --user --unit=beacon-listen systemd-inhibit --what=sleep:idle:handle-lid-switch ~/.local/bin/e220 beacon listen "$PORT" --logs ~/work/lora-e220/logs`。戻すときは `systemctl --user stop beacon-listen; systemctl --user enable --now lora0`。
+会社で `e220 loraping --beacon 9`。家では、出かける前に次を動かす。
+```sh
+systemctl --user stop lora-beacon
+systemd-run --user --unit=beacon-listen systemd-inhibit --what=sleep:idle:handle-lid-switch \
+  ~/.local/bin/e220 loraping --listen --logs ~/work/lora-e220/logs
+```
+終わったら `systemctl --user stop beacon-listen`。
 
 ## 結果の読み方
 | 60分後の画面 | 意味 |
@@ -81,5 +93,5 @@ Tab5が5秒おきにpingを出している横で、当日と同じサービス�
 | 強さ / 環境ノイズ | 約-40dBm / -105〜-102dBm |
 | 同時に受けたTab5のping | 40 |
 
-- `lora-beacon` を始めると `lora0` が止まり、`lora0` を始めると `lora-beacon` が止まることを確かめた (後者はその後、`lora-beacon` を止めるまで `lora0` が始まらない作りに変えた)。眠らないための設定も効いていた
+- `lora-beacon` を始めると `lora0` が止まり、`lora0` を始めると `lora-beacon` が止まることを確かめた (2026-12-27に、`lora0` の上で同時に動く作りに変えた)。眠らないための設定も効いていた
 - まだ試していないこと: 弱い電波での受信、ドングルを本当に抜き挿しすること (プログラムの上では、送り直しと連番の続きを確認)、ふたを閉じたまま長く動かすこと、2つのドングルで同時に受けること (これも偽のモデムでは確認)

@@ -88,6 +88,8 @@ impl Link {
 
 struct Home {
     me: u8,
+    /// Whether to answer pings.
+    pong: bool,
     logs: Logs,
     /// First three bytes of the addresses on lora0. None: messages go out as
     /// TEXT packets, not over CoAP.
@@ -108,6 +110,7 @@ pub fn run(args: &mut Args) -> Result<()> {
     let me = args.needed("address")?;
     let on_lora0 = port.rsplit('/').next() == Some("lora0-raw");
     let net = args.network()?.or(on_lora0.then_some([10, 220, 0]));
+    let pong = args.switch("pong")?.unwrap_or(true);
     let logs = Logs::from_args(args)?.ok_or("--logs DIR is missing, and there is no folder ./logs")?;
     let mut config = Config::range_test(me as u16);
     args.radio(&mut config)?;
@@ -118,6 +121,7 @@ pub fn run(args: &mut Args) -> Result<()> {
     let mail = net.map(|_| Mailbox::open(&logs.0, random)).transpose()?;
     let mut home = Home {
         me,
+        pong,
         net,
         count: 0,
         last_rssi: None,
@@ -279,7 +283,7 @@ impl Home {
         self.last_rssi = row.rssi;
         self.heard(p.from, now, true);
         // The answer first, then the log. If it fails, the ping is logged, too.
-        let result = self.answer(link, Kind::Pong, row, self.count, now);
+        let result = if self.pong { self.answer(link, Kind::Pong, row, self.count, now) } else { Ok(false) };
         let text = format!("ping #{} {}から {} 累計{}", p.seq, p.from, dbm(row.rssi), self.count);
         self.event("ping", &text, Some(row));
         if result? {

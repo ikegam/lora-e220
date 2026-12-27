@@ -1,0 +1,448 @@
+//! Between the computer and the radio. The computer gets IP, but the band is
+//! narrow: what can be answered here is, and the rest goes out as short as the
+//! other side understands.
+//!
+//! - A normal `ping` becomes a ping of ours (`l2`), 16 bytes instead of 91. While
+//!   one is out, more wait for the same answer.
+//! - The answer to a CoAP GET is kept for as long as CoAP allows.
+//! - A station that has been silent is said to be unreachable, with a look
+//!   every now and then.
+//! - Packets lose their headers, for stations that can put them back.
+
+use std::collections::{HashMap, VecDeque};
+
+use coap_lite::{CoapOption, MessageClass, MessageType, Packet as Coap, RequestType, ResponseType};
+use e220::coap::PORT;
+use e220::ip::{self, datagram, echo_reply, is_connect, is_echo_request, udp_packet, unreachable};
+use e220::protocol::Packet;
+
+use super::l2::{SHORT_KNOWN, WAIT_MS};
+
+/// A larger ping is a test of large packets.
+const SMALL_PING: usize = 84;
+/// For an answer to a ping that went out as IP.
+const IP_WAIT_MS: u64 = 5000;
+/// So many attempts without any sign of life, and a station counts as absent.
+const TRIES: u32 = 3;
+/// How often to look whether it is back, when someone asks.
+const LOOK_MS: u64 = 20_000;
+/// How long to believe that a station doesn't answer our pings.
+const NO_L2_MS: u64 = 600_000;
+/// CoAP's default for how long an answer is good.
+const MAX_AGE_S: u32 = 60;
+const MAX_WAITING: usize = 8;
+const MAX_CACHED: usize = 64;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action {
+    /// To the computer.
+    Answer(Vec<u8>),
+    /// To this station.
+    Send(u8, Vec<u8>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Knows {
+    Unknown,
+    /// Doesn't answer our pings; ask again after this time.
+    Nothing(u64),
+    Pings,
+    /// Also what `ip::shorten` makes.
+    Short,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Out {
+    No,
+    /// Our ping, once it was sent.
+    Ping(u16, Option<u64>),
+    /// A ping as IP.
+    Ip(u64),
+}
+
+struct Peer {
+    knows: Knows,
+    out: Out,
+    /// Pings from the computer that wait for the answer.
+    pings: Vec<Vec<u8>>,
+    /// Other packets, until we know what the station understands.
+    parked: Vec<Vec<u8>>,
+    /// Attempts since it was last heard, and when the last one failed.
+    failed: u32,
+    failed_at: u64,
+}
+
+impl Peer {
+    fn new() -> Self {
+        Self { knows: Knows::Unknown, out: Out::No, pings: vec![], parked: vec![], failed: 0, failed_at: 0 }
+    }
+
+    fn unknown(&self, t: u64) -> bool {
+        matches!(self.knows, Knows::Unknown) || matches!(self.knows, Knows::Nothing(until) if t >= until)
+    }
+
+    fn absent(&self, t: u64) -> bool {
+        self.failed >= TRIES && t < self.failed_at + LOOK_MS
+    }
+
+    fn fail(&mut self, t: u64) {
+        self.failed += 1;
+        self.failed_at = t;
+    }
+}
+
+/// Station, and all of a GET but its number and token.
+type Question = (u8, Vec<(u16, Vec<u8>)>);
+
+pub struct Shaper {
+    peers: HashMap<u8, Peer>,
+    seq: u16,
+    ready: VecDeque<Action>,
+    /// GETs on their way: message number and port of the program.
+    asked: VecDeque<(u16, u16, Question)>,
+    cache: VecDeque<(Question, Coap, u64)>,
+}
+
+fn options(p: &Coap) -> Vec<(u16, Vec<u8>)> {
+    p.options().flat_map(|(&n, values)| values.iter().map(move |v| (n, v.clone()))).collect()
+}
+
+impl Shaper {
+    pub fn new(seq: u16) -> Self {
+        Self { peers: HashMap::new(), seq, ready: VecDeque::new(), asked: VecDeque::new(), cache: VecDeque::new() }
+    }
+
+    fn peer(&mut self, station: u8) -> &mut Peer {
+        self.peers.entry(station).or_insert_with(Peer::new)
+    }
+
+    /// Something to do that came up by itself.
+    pub fn next(&mut self) -> Option<Action> {
+        self.ready.pop_front()
+    }
+
+    /// What to do with a packet from the computer to station `to`. Nothing for
+    /// now, if None.
+    pub fn outgoing(&mut self, t: u64, to: u8, packet: Vec<u8>) -> Option<Action> {
+        if let Some(answer) = self.cached(t, to, &packet) {
+            return Some(Action::Answer(answer));
+        }
+        let seq = self.seq;
+        let peer = self.peer(to);
+        let ping = is_echo_request(&packet) == Some(true) && packet.len() <= SMALL_PING;
+        if (ping || is_connect(&packet)) && peer.absent(t) && peer.out == Out::No {
+            return unreachable(&packet, false).map(Action::Answer);
+        }
+        if ping {
+            if peer.pings.len() < MAX_WAITING {
+                peer.pings.push(packet);
+            }
+            if peer.out == Out::No {
+                if !matches!(peer.knows, Knows::Nothing(until) if t < until) {
+                    peer.out = Out::Ping(seq, None);
+                    self.seq = seq.wrapping_add(1);
+                } else {
+                    peer.out = Out::Ip(t);
+                    return Some(Action::Send(to, peer.pings[0].clone()));
+                }
+            }
+            return None;
+        }
+        // Ask first what it understands.
+        if peer.unknown(t) && peer.failed == 0 {
+            if peer.out == Out::No {
+                peer.out = Out::Ping(seq, None);
+                self.seq = seq.wrapping_add(1);
+            }
+            let peer = self.peer(to);
+            if peer.parked.len() < MAX_WAITING {
+                peer.parked.push(packet);
+            }
+            return None;
+        }
+        Some(Action::Send(to, packet))
+    }
+
+    /// Our next ping: to whom, and its number.
+    pub fn ping(&self) -> Option<(u8, u16)> {
+        self.peers.iter().find_map(|(&to, p)| match p.out {
+            Out::Ping(seq, None) => Some((to, seq)),
+            _ => None,
+        })
+    }
+
+    pub fn ping_sent(&mut self, to: u8, t: u64) {
+        if let Out::Ping(_, at) = &mut self.peer(to).out {
+            *at = Some(t);
+        }
+    }
+
+    pub fn knows_short(&self, station: u8) -> bool {
+        self.peers.get(&station).is_some_and(|p| p.knows == Knows::Short)
+    }
+
+    /// Any packet of ours from this station.
+    pub fn heard(&mut self, from: u8) {
+        self.peer(from).failed = 0;
+    }
+
+    /// A ping from it, which says what it knows.
+    pub fn pinged(&mut self, p: &Packet) {
+        self.heard(p.from);
+        if p.home_count == SHORT_KNOWN {
+            self.peer(p.from).knows = Knows::Short;
+        }
+    }
+
+    pub fn pong(&mut self, p: &Packet) {
+        self.heard(p.from);
+        let peer = self.peer(p.from);
+        peer.knows = if p.home_count == SHORT_KNOWN { Knows::Short } else { Knows::Pings };
+        if matches!(peer.out, Out::Ping(seq, Some(_)) if seq == p.seq) {
+            peer.out = Out::No;
+            let answers: Vec<_> = peer.pings.drain(..).filter_map(|r| echo_reply(&r)).map(Action::Answer).collect();
+            let parked: Vec<_> = peer.parked.drain(..).map(|b| Action::Send(p.from, b)).collect();
+            self.ready.extend(answers.into_iter().chain(parked));
+        }
+    }
+
+    /// An IP packet that goes to the computer.
+    pub fn incoming(&mut self, t: u64, from: u8, packet: &[u8]) {
+        self.heard(from);
+        let peer = self.peer(from);
+        if matches!(peer.out, Out::Ip(_)) && is_echo_request(packet) == Some(false) {
+            peer.out = Out::No;
+            // The first is answered by the packet itself.
+            let waiting: Vec<_> =
+                peer.pings.drain(..).skip(1).filter_map(|r| echo_reply(&r)).map(Action::Answer).collect();
+            self.ready.extend(waiting);
+        }
+        self.keep(t, from, packet);
+    }
+
+    /// Gives up what has waited too long.
+    pub fn tick(&mut self, t: u64) {
+        for (&to, peer) in &mut self.peers {
+            match peer.out {
+                Out::Ping(_, Some(at)) if t >= at + WAIT_MS => {
+                    peer.out = Out::No;
+                    if matches!(peer.knows, Knows::Pings | Knows::Short) {
+                        peer.fail(t);
+                        peer.pings.clear();
+                        // Perhaps it has another program now: next time also as IP.
+                        if peer.failed + 1 >= TRIES {
+                            peer.knows = Knows::Unknown;
+                        }
+                    } else {
+                        peer.knows = Knows::Nothing(t + NO_L2_MS);
+                        // Then as IP, once.
+                        if let Some(first) = peer.pings.first() {
+                            peer.out = Out::Ip(t);
+                            self.ready.push_back(Action::Send(to, first.clone()));
+                        }
+                    }
+                    self.ready.extend(peer.parked.drain(..).map(|b| Action::Send(to, b)));
+                }
+                Out::Ip(at) if t >= at + IP_WAIT_MS => {
+                    peer.out = Out::No;
+                    peer.pings.clear();
+                    peer.fail(t);
+                    // It may just have been away.
+                    if peer.failed >= TRIES {
+                        peer.knows = Knows::Unknown;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn wake(&self) -> Option<u64> {
+        if !self.ready.is_empty() {
+            return Some(0);
+        }
+        let of = |p: &Peer| match p.out {
+            Out::No => None,
+            Out::Ping(_, None) => Some(0),
+            Out::Ping(_, Some(at)) => Some(at + WAIT_MS),
+            Out::Ip(at) => Some(at + IP_WAIT_MS),
+        };
+        self.peers.values().filter_map(of).min()
+    }
+
+    fn cached(&mut self, t: u64, to: u8, packet: &[u8]) -> Option<Vec<u8>> {
+        let d = datagram(packet).filter(|d| d.destination.1 == PORT)?;
+        let request = Coap::from_bytes(d.data).ok()?;
+        if request.header.code != MessageClass::Request(RequestType::Get)
+            || request.header.get_type() != MessageType::Confirmable
+        {
+            return None;
+        }
+        self.cache.retain(|c| t < c.2);
+        let question = (to, options(&request));
+        if let Some((_, answer, _)) = self.cache.iter().find(|c| c.0 == question) {
+            let mut answer = answer.clone();
+            answer.header.message_id = request.header.message_id;
+            answer.set_token(request.get_token().to_vec());
+            return udp_packet(d.destination, d.source, &answer.to_bytes().ok()?);
+        }
+        if self.asked.len() >= MAX_WAITING {
+            self.asked.pop_front();
+        }
+        self.asked.push_back((request.header.message_id, d.source.1, question));
+        None
+    }
+
+    fn keep(&mut self, t: u64, from: u8, packet: &[u8]) {
+        let Some(d) = datagram(packet).filter(|d| d.source.1 == PORT) else { return };
+        let Ok(answer) = Coap::from_bytes(d.data) else { return };
+        let is = |a: &(u16, u16, Question)| a.0 == answer.header.message_id && a.1 == d.destination.1 && a.2 .0 == from;
+        let Some(i) = self.asked.iter().position(is) else { return };
+        let Some((_, _, question)) = self.asked.remove(i) else { return };
+        let good = answer.header.code == MessageClass::Response(ResponseType::Content)
+            && answer.header.get_type() == MessageType::Acknowledgement;
+        let age = answer.get_first_option(CoapOption::MaxAge);
+        let age = age.map_or(MAX_AGE_S, |b| b.iter().fold(0u32, |n, &b| n << 8 | b as u32));
+        if good && age > 0 {
+            if self.cache.len() >= MAX_CACHED {
+                self.cache.pop_front();
+            }
+            self.cache.retain(|c| c.0 != question);
+            self.cache.push_back((question, answer, t + age as u64 * 1000));
+        }
+    }
+}
+
+/// `packet` in as few radio packets as `short` allows.
+pub fn pieces(packet: &[u8], me: u8, id: u8, max: usize, short: bool) -> Option<Vec<Vec<u8>>> {
+    match ip::shorten(packet, me, max).filter(|_| short) {
+        Some(b) => Some(vec![b]),
+        None => ip::split(packet, me, id, max),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use e220::coap::request;
+    use e220::protocol::Kind;
+
+    const ME: [u8; 4] = [10, 220, 0, 2];
+    const IT: [u8; 4] = [10, 220, 0, 1];
+
+    fn ip(protocol: u8, data: &[u8]) -> Vec<u8> {
+        // By way of UDP, for a correct header.
+        let short = [&[b'L', b'C', 2, 4, protocol], data].concat();
+        let crc = e220::protocol::crc16(&short).to_be_bytes();
+        e220::ip::lengthen(&[&short[..], &crc].concat(), [10, 220, 0], 1).unwrap().1
+    }
+
+    fn echo(n: u8) -> Vec<u8> {
+        let mut d = vec![8, 0, 0, 0, 0, 1, 0, n];
+        let sum = !(0x0800u16 + 1 + n as u16);
+        d[2..4].copy_from_slice(&sum.to_be_bytes());
+        ip(1, &d)
+    }
+
+    fn syn() -> Vec<u8> {
+        ip(6, &[1, 2, 0x13, 0x88, 0, 0, 0, 0, 0, 0, 0, 0, 0x50, 2, 0, 0, 0, 0, 0, 0])
+    }
+
+    fn pong(seq: u16, home_count: u16) -> Packet {
+        Packet { kind: Kind::Pong, from: 1, to: 2, seq, unix: 0, home_rssi: None, home_count }
+    }
+
+    fn all(s: &mut Shaper) -> Vec<Action> {
+        std::iter::from_fn(|| s.next()).collect()
+    }
+
+    #[test]
+    fn pings_share_one_of_ours() {
+        let mut s = Shaper::new(7);
+        for n in 0..3 {
+            assert_eq!(s.outgoing(n as u64 * 1000, 1, echo(n)), None);
+        }
+        assert_eq!(s.ping(), Some((1, 7)));
+        s.ping_sent(1, 0);
+        assert_eq!(s.ping(), None);
+        s.pong(&pong(6, 1));
+        assert!(all(&mut s).is_empty(), "to an earlier one");
+        s.pong(&pong(7, 1));
+        let answers: Vec<_> = (0..3).map(|n| Action::Answer(echo_reply(&echo(n)).unwrap())).collect();
+        assert_eq!(all(&mut s), answers);
+        assert!(!s.knows_short(1));
+        s.pong(&pong(0, SHORT_KNOWN));
+        assert!(s.knows_short(1));
+        let large = ip(1, &[&[8, 0][..], &[0; 100]].concat());
+        assert_eq!(s.outgoing(5000, 1, large.clone()), Some(Action::Send(1, large)));
+    }
+
+    #[test]
+    fn a_station_that_only_knows_ip() {
+        let mut s = Shaper::new(0);
+        assert_eq!(s.outgoing(0, 1, echo(1)), None);
+        assert_eq!(s.outgoing(0, 1, syn()), None);
+        s.ping_sent(1, 100);
+        s.tick(100 + WAIT_MS);
+        assert_eq!(all(&mut s), [Action::Send(1, echo(1)), Action::Send(1, syn())]);
+        assert_eq!(s.outgoing(4000, 1, echo(2)), None);
+        s.incoming(5000, 1, &echo_reply(&echo(1)).unwrap());
+        assert_eq!(all(&mut s), [Action::Answer(echo_reply(&echo(2)).unwrap())]);
+        // From now on without asking.
+        assert_eq!(s.outgoing(6000, 1, echo(3)), Some(Action::Send(1, echo(3))));
+        assert_eq!(s.outgoing(6000, 1, syn()), Some(Action::Send(1, syn())));
+    }
+
+    #[test]
+    fn an_absent_station_is_not_called_all_the_time() {
+        let mut s = Shaper::new(0);
+        s.pong(&pong(9, SHORT_KNOWN));
+        let mut t = 0;
+        for n in 0..TRIES {
+            assert_eq!(s.outgoing(t, 1, echo(n as u8)), None);
+            s.ping_sent(1, t);
+            t += WAIT_MS;
+            s.tick(t);
+        }
+        assert_eq!(all(&mut s), [Action::Send(1, echo(2))], "the last one as IP, too");
+        t += IP_WAIT_MS;
+        s.tick(t);
+        for p in [echo(9), syn()] {
+            assert_eq!(s.outgoing(t + 1000, 1, p.clone()), Some(Action::Answer(unreachable(&p, false).unwrap())));
+        }
+        // It looks again after a while, or when the station is heard.
+        assert_eq!(s.outgoing(t + LOOK_MS, 1, echo(9)), None);
+        assert!(s.ping().is_some());
+        s.ping_sent(1, t + LOOK_MS);
+        t += LOOK_MS + WAIT_MS;
+        s.tick(t);
+        t += IP_WAIT_MS;
+        s.tick(t);
+        assert!(matches!(s.outgoing(t, 1, echo(9)), Some(Action::Answer(_))));
+        s.heard(1);
+        assert_eq!(s.outgoing(t, 1, echo(9)), None);
+        assert!(s.ping().is_some());
+    }
+
+    #[test]
+    fn answers_are_kept_for_a_minute() {
+        let mut s = Shaper::new(0);
+        s.pong(&pong(9, SHORT_KNOWN));
+        let get = |mid, path| udp_packet((ME, 40000), (IT, PORT), &request(path, None, mid)).unwrap();
+        assert!(matches!(s.outgoing(0, 1, get(1, "status")), Some(Action::Send(..))));
+        let mut answer = Coap::new();
+        answer.header.message_id = 1;
+        answer.header.set_type(MessageType::Acknowledgement);
+        answer.header.code = MessageClass::Response(ResponseType::Content);
+        answer.payload = b"rssi=-32".to_vec();
+        let reply = |a: &Coap| udp_packet((IT, PORT), (ME, 40000), &a.to_bytes().unwrap()).unwrap();
+        s.incoming(1000, 1, &reply(&answer));
+        answer.header.message_id = 2;
+        assert_eq!(s.outgoing(60_000, 1, get(2, "status")), Some(Action::Answer(reply(&answer))));
+        assert!(matches!(s.outgoing(60_000, 1, get(3, "other")), Some(Action::Send(..))));
+        assert!(matches!(s.outgoing(61_000, 1, get(4, "status")), Some(Action::Send(..))));
+        // A message is never answered from here.
+        let post = udp_packet((ME, 40000), (IT, PORT), &request("msg", Some("a"), 5)).unwrap();
+        assert_eq!(s.outgoing(61_000, 1, post.clone()), Some(Action::Send(1, post)));
+    }
+}

@@ -1,0 +1,9 @@
+shape: sequence-diagram
+cmd: "e220 loraping 1"
+a: "e220 net (2番)"
+b: "e220 net (1番)"
+cmd -> a: "ping 1 4 5000"
+a -> b: "電波: PING 2→1 (16バイト)"
+b -> b: "強さを測る。IPもアプリも通さない"
+b -> a: "電波: PONG 1→2、1番で受けた強さ"
+a -> cmd: "pong 1 612 -56 -57"

@@ -1,0 +1,36 @@
+direction: down
+classes: {
+  l4: {style: {fill: "#e8f1fb"; stroke: "#3b6ea5"}}
+  l3: {style: {fill: "#e9f6ec"; stroke: "#3c8552"}}
+  l2: {style: {fill: "#fff3dc"; stroke: "#b7791f"}}
+  l1: {style: {fill: "#f1ecf8"; stroke: "#6b4fa0"}}
+  cmd: {style: {fill: "#ffffff"; stroke: "#666666"; stroke-dash: 4}}
+}
+apps: "L4〜 アプリ" {
+  class: l4
+  label.near: top-left
+  ping: "ping、nc"
+  coap: "e220 coap"
+  home: "lora-home\n文字を預かる"
+}
+tun: "L3  lora0 (TUN)\n10.220.0.番号" {class: l3}
+loraping: "e220 loraping\n頼んで、結果を出すだけ" {class: cmd}
+net: "L2  e220 net" {
+  class: l2
+  label.near: bottom-left
+  ip: "IPを運ぶ\n分割、組み立て、選別"
+  ext: "L2の機能\npingに答える\npingを送る\nビーコンを送る"
+  raw: "生の口\nほかの電文をそのまま渡す"
+  order: "送る順番と、送れたかの確認"
+  ip -> order
+  ext -> order
+  raw -> order
+}
+modem: "L1  E220モデム\nLoRa SF9/125kHz、空き確認、番号で選別" {class: l1}
+apps.ping <-> tun
+apps.coap <-> tun
+apps.home <-> tun: CoAP
+apps.home <-> net.raw: "lora0-raw"
+tun <-> net.ip
+loraping <-> net.ext: "lora0.l2"
+net.order <-> modem: "USB"

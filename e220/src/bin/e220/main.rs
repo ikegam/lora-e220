@@ -6,6 +6,7 @@ mod config;
 mod home;
 mod listen;
 mod logs;
+mod loraping;
 mod net;
 mod watch;
 
@@ -54,20 +55,23 @@ Normal mode (both ON). The options must say what the modem is set to:
   --baud 115200  --sf 9 --bw 125  --channel 0  --packet 200  --strict on
   --carrier 100, and the others of Strict Mode
 PORT may be the --raw PATH of a running 'net'.
-  home PORT --address N [--logs DIR] [--net 10.220.0]
+  home PORT --address N [--logs DIR] [--net 10.220.0] [--pong off]
                                           answer pings, keep messages for
-                                          others until they are heard, log
+                                          others until they are heard, log.
+                                          --pong off: 'net' answers the pings
   listen PORT... [--logs DIR] [--seconds N]
                                           show what is received, and log it
   send PORT --to N --hex BYTES            send any bytes; in Strict Mode, again
                                           if the channel was busy
   send PORT --from N --to N --text TEXT   text message, repeated until confirmed
   ping PORT --from N --to N [--count 4]   range test ping to a 'home'
-  net PORT --address N [--net 10.220.0] [--name lora0] [--ports 5000,5683] [--raw PATH] [--verbose on]
+  net PORT --address N [--net 10.220.0] [--name lora0] [--ports 5000,5683] [--raw PATH] [--l2 SOCKET] [--verbose on]
                                           carry IP between lora0 and the radio;
                                           only ping and the given ports pass.
                                           PATH: serial port for 'home' and
-                                          such, to use the radio as well
+                                          such, to use the radio as well.
+                                          SOCKET: answer pings below IP, and
+                                          do what 'loraping' asks for
   beacon send PORT --value 0..15 [--every 2] [--logs DIR]
                                           send 4 bits again and again
   beacon listen PORT... [--every 2] [--logs DIR]
@@ -82,6 +86,13 @@ Without a dongle:
 Logs are in DIR, or in ./logs if there is one.
 
 Over lora0, which 'net' has to carry:
+  loraping N [--count 4] [--every 5]      like arping: below IP, 'net' answers
+  loraping --beacon 0..15 [--every 2] [--logs DIR]
+                                          send 4 bits to everyone, again and
+                                          again, beside everything else
+  loraping --listen [--every 2] [--logs DIR]
+                                          'beacon listen'; nothing is sent
+                                          meanwhile
   coap get HOST/status
   coap post HOST/msg TEXT
 ";
@@ -108,7 +119,7 @@ impl Args {
                 continue;
             };
             let value = match name {
-                "dry-run" | "standard" => String::new(),
+                "dry-run" | "standard" | "listen" => String::new(),
                 _ => args.next().ok_or_else(|| format!("--{name} needs a value"))?,
             };
             if options.insert(name.to_string(), value).is_some() {
@@ -489,6 +500,7 @@ fn run() -> Result<()> {
         "net" => net::run(&args.port()?, &mut args),
         "send" => send(&args.port()?, &mut args),
         "ping" => ping(&args.port()?, &mut args),
+        "loraping" => loraping::run(&mut args),
         "status" => status(&args.port()?, &mut args),
         _ => Err(USAGE.into()),
     }

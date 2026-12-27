@@ -1,11 +1,11 @@
 //! `beacon`: 4 bits, one way, over a link where hardly any packet arrives
 //! (exp/15). One side sends all day, the other listens.
 
-mod listen;
-mod send;
+pub mod listen;
+pub mod send;
 mod tally;
 
-use crate::{Args, Result};
+use crate::{random, Args, Result};
 
 /// Seconds from one packet to the next, on average. The receiver has to know
 /// it to tell a restarted sender from lost packets.
@@ -21,6 +21,12 @@ pub fn run(args: &mut Args) -> Result<()> {
         "listen" => listen::run(args),
         _ => Err("beacon send PORT ..., or beacon listen PORT...".into()),
     }
+}
+
+/// Time until the next one, for `every_ms` on average.
+pub fn interval(every_ms: u64) -> u64 {
+    let spread = (2.0 * JITTER * every_ms as f64) as u64;
+    every_ms - spread / 2 + random() as u64 % (spread + 1)
 }
 
 /// `--every`, in ms.

@@ -95,7 +95,7 @@ systemctl --user enable --now lora0   # ドングルを挿した状態で
 ```
 `PORT` を変えるときは、`systemctl --user disable --now lora0` のあと、`lora0.conf` と `port.conf` を作り直して、もう一度 `enable --now` する。
 
-以前の版 (ログイン中ずっと動く) から替えるときは、先に `systemctl --user disable --now lora0 lora-names lora-home` で止め (入れていないものは省く)、サービスのファイルを入れ直して `port.conf` を作る。接続は `nmcli connection modify lora0 connection.autoconnect no` で直す。
+新しい版に替えるときは、`git pull` のあと `e220/install.sh`。`lora0.conf` はそのまま使い、サービスを入れ直して始める。ログイン中ずっと動く古い版からも替えられる。
 
 ### 名前
 mDNSはLoRaに流さない (全員に聞いて全員が答えるので、1kbpsでは重い)。代わりに、`avahi-publish` で各PCに名前を登録する。電波は使わない。`ping -i 3 tab5-lora.local` のように使える。`lora0` と一緒に動き、一緒に止まる。台数や名前が違うときは `lora-names.service` を直す。
@@ -112,14 +112,12 @@ nmcli connection delete lora0
 rm -r ~/.local/bin/e220 ~/.config/systemd/user/lora0.service{,.d} ~/.config/lora0.conf
 ```
 
-新しい版に替えるときは、`cargo build` と2つの `install` のあと、`systemctl --user daemon-reload` と `systemctl --user restart lora0`。
-
 ## e220 home と同時に使う
 `lora0` が動いている間、ドングルは `e220 net` が握っている。IP以外のパケットは `$XDG_RUNTIME_DIR/lora0-raw` に流れるので、`e220 home` や `e220 listen` には、`/dev/ttyUSB…` の代わりにこれを渡す。
 ```sh
-e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1
+e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1 --pong off   # pingにはe220 netが答える
 ```
-- 一度に使えるプログラムは1つ
+- 一度に使えるプログラムは1つ。pingへの返事、`e220 loraping`、ビーコンは `e220 net` の中にあるので、これとは別に動く。全体の設計とコマンドは [docs/stack.md](../docs/stack.md)
 - `e220 home` の返事はIPより先に送る。Tab5は2秒しか待たないため
 - 文字はCoAPで送り、届かなければ預かる ([14](14-coap.md))
 - 混雑の問い合わせには、IPを10秒以上使っていないときだけ答える。問い合わせると、受信中のパケットを失うことがあるため

@@ -1,18 +1,16 @@
-# Sends 4 bits all day for the one-way test (exp/15). Takes the dongle away
-# from lora0, which does not start until this is stopped. Not to be enabled.
+# Has lora0 send 4 bits all day for the one-way test (exp/15), beside
+# everything else there. Waits while the dongle is out. Not to be enabled.
 [Unit]
 Description=Sends the LoRa beacon
+Wants=lora0.service
+After=lora0.service
 StartLimitIntervalSec=0
 
 [Service]
-# PORT, the same file as for lora0
-EnvironmentFile=%h/.config/lora0.conf
 # VALUE=0..15
 EnvironmentFile=%h/.config/lora-beacon.conf
-# Not Conflicts=: plugging the dongle in starts lora0, which would end this.
-ExecStartPre=/usr/bin/systemctl --user stop lora0.service
 # The computer stays awake meanwhile, also with its lid closed.
 ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle:handle-lid-switch --who=lora-beacon --why="LoRa beacon" \
-  %h/.local/bin/e220 beacon send ${PORT} --value ${VALUE} --logs %h/work/lora-e220/logs
+  %h/.local/bin/e220 loraping --beacon ${VALUE} --logs %h/work/lora-e220/logs
 Restart=always
 RestartSec=5

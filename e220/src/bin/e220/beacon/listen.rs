@@ -1,7 +1,8 @@
 //! The receiving side: everything about the link on one screen, and all of it
 //! in a file at once.
 
-use std::io::{IsTerminal, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
+use std::os::unix::net::UnixStream;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -15,7 +16,7 @@ use super::every;
 use super::tally::Tally;
 use crate::logs::{field, unix_ms, Local, Logs};
 use crate::watch::{color, printable, rows, BOLD, CYAN, DIM, GREEN, RED, YELLOW};
-use crate::{catch_stop, clock, hex, level, stopped, Args, Result};
+use crate::{catch_stop, clock, hex, unhex, level, stopped, Args, Result};
 
 const HEADER: &str = "unix_ms\ttime\tport\tevent\tseq\tvalue\trssi_dbm\tnoise_dbm\tplace\tdetail\n";
 const RETRY: Duration = Duration::from_secs(2);
@@ -107,6 +108,7 @@ struct Listener {
 pub fn run(args: &mut Args) -> Result<()> {
     let every_ms = every(args)?;
     let logs = Logs::from_args(args)?;
+    let shared = args.text("shared").is_some();
     let mut config = Config::range_test(0);
     args.radio(&mut config)?;
     args.finish()?;
@@ -120,7 +122,7 @@ pub fn run(args: &mut Args) -> Result<()> {
     let now = clock();
     for (i, port) in args.ports.iter().cloned().enumerate() {
         let send = send.clone();
-        std::thread::spawn(move || dongle(i, &port, config, now, &send));
+        std::thread::spawn(move || dongle(i, &port, (!shared).then_some(config), now, &send));
     }
     std::thread::spawn(move || {
         // Ends with the input, as when there is none.
@@ -138,16 +140,26 @@ pub fn run(args: &mut Args) -> Result<()> {
     result
 }
 
-/// Hands on what one dongle receives, forever.
-fn dongle(index: usize, port: &str, config: Config, now: impl Fn() -> u64, send: &Sender<Message>) {
+/// Hands on what one dongle receives, forever. Without `config`, `port` is
+/// where `net` tells what it hears.
+fn dongle(index: usize, port: &str, config: Option<Config>, now: impl Fn() -> u64, send: &Sender<Message>) {
     let tell = |at, news| send.send(Message::Dongle(index, at, news)).is_ok();
     let mut told = false;
     loop {
-        let result = SerialPort::open(port, config.baud).map_err(Into::into).and_then(|serial| {
+        let mut connected = || {
             told = false;
             tell(unix_ms(), News::Connected);
-            session(index, serial, config, &now, tell)
-        });
+        };
+        let result = match config {
+            Some(config) => SerialPort::open(port, config.baud).map_err(Into::into).and_then(|serial| {
+                connected();
+                session(index, serial, config, &now, tell)
+            }),
+            None => UnixStream::connect(port).map_err(Into::into).and_then(|socket| {
+                connected();
+                shared_session(socket, tell)
+            }),
+        };
         match result {
             Ok(()) => return,
             Err(e) if !told => {
@@ -158,6 +170,28 @@ fn dongle(index: usize, port: &str, config: Config, now: impl Fn() -> u64, send:
         }
         std::thread::sleep(RETRY);
     }
+}
+
+fn shared_session(socket: UnixStream, tell: impl Fn(u64, News) -> bool) -> Result<()> {
+    writeln!(&socket, "listen")?;
+    for line in BufReader::new(socket).lines() {
+        let line = line?;
+        let words: Vec<_> = line.split(' ').collect();
+        let bytes = |s| unhex(s).ok_or("bad line from lora0");
+        let (at, news) = match words[..] {
+            ["heard", at, rssi, data] => {
+                let rssi = Some(rssi.parse()?).filter(|&r| r != 0);
+                (at, News::Received(Frame::Packet(e220::Packet { to: None, data: bytes(data)?, rssi })))
+            }
+            ["damaged", at, data] => (at, News::Received(Frame::Damaged(bytes(data)?))),
+            ["noise", at, dbm] => (at, News::Noise(dbm.parse()?)),
+            _ => return Err(line.into()),
+        };
+        if !tell(at.parse()?, news) {
+            return Ok(());
+        }
+    }
+    Err("lora0 が止まった".into())
 }
 
 /// Until the port fails, or nobody wants the news any more.

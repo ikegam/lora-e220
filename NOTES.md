@@ -79,7 +79,8 @@
 
 ### 共通
 - `lib/` measure/と地図が使う共通処理。`e220.rb` シリアル通信、`lora_packet.rb` と `strict_frame.rb` 電文、`range_log.rb` 記録の読み込み
-- テスト (ドングルは不要): `ruby test/run.rb` と、`e220/` で `cargo test`。前者は、Rubyの電文とRustの `e220 ping`、`send` が話せることも確かめる
+- `make` で全部を作り、`make check` で全部をテストする (ドングルは不要)。各フォルダの `Makefile` を順に呼ぶので、`make -C e220 check` のように1つだけもできる。`make install` は、このPCにプログラムとサービスを入れて `lora0` を始め直す
+- `test/` は、Rubyの電文とRustの `e220 ping`、`send` が話せることも確かめる
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

@@ -14,13 +14,15 @@ apps: "L4〜 アプリ" {
   home: "lora-home\n文字を預かる"
 }
 tun: "L3  lora0 (TUN)\n10.220.0.番号" {class: l3}
-loraping: "e220 loraping\n頼んで、結果を出すだけ" {class: cmd}
+loraping: "e220 loraping、lora-beacon\n頼んで、結果を出すだけ" {class: cmd}
 net: "L2  e220 net" {
   class: l2
   label.near: bottom-left
-  ip: "IPを運ぶ\n分割、組み立て、選別"
+  save: "節約\nいらない電波を止める\n代わりに答える、返事を取っておく"
+  ip: "IPを運ぶ\n選別、短くする、分割、組み立て"
   ext: "L2の機能\npingに答える\npingを送る\nビーコンを送る\n速度測定に答える"
   order: "送る順番と、送れたかの確認"
+  save <-> ip
   ip -> order
   ext -> order
 }
@@ -29,6 +31,6 @@ apps.ping <-> tun
 apps.coap <-> tun
 apps.home <-> tun: CoAP
 apps.home <-> net.ext: "lora0.l2"
-tun <-> net.ip
+tun <-> net.save
 loraping <-> net.ext: "lora0.l2"
 net.order <-> modem: "USB"

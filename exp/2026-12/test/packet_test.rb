@@ -16,7 +16,7 @@ end
 test('CRCの検査値') { same 0x29B1, LoraPacket.crc16('123456789') }
 
 test('docs/protocol.md の例と一致する') do
-  doc = File.join(ROOT, 'docs/protocol.md')
+  doc = File.join(REPO, 'docs/protocol.md')
   ok File.exist?(doc), 'docs/protocol.md がない'
   found = File.read(doc).scan(/\b4c 52(?: \h\h){14}\b/i).map { |h| E220.unhex(h) }.uniq
   packets = found.filter_map { |b| LoraPacket.decode(b) }

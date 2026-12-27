@@ -8,7 +8,7 @@
 - `index.html`: 画面
 
 ## 歩いて、どこまで聞こえるかを調べる
-1. 家のPCで `systemctl --user start lora-beacon` ([exp/15](../exp/15-one-way-beacon.md))。約2秒おきに電波を出し続ける。`lora0` もそのまま使える
+1. 家のPCで `systemctl --user start lora-beacon` ([exp/15](../exp/2026-12/15-one-way-beacon.md))。約2秒おきに電波を出し続ける。`lora0` もそのまま使える
 2. スマホでドングルをつなぎ、位置情報を許可する。**使う間は画面を開いたままにする** (画面は自動では消えない)
 3. 直近1分の受信率、最後に聞こえてからの時間、強さが出る。受かるたびに、位置と一緒に1行記録する。聞こえない場所も分かるように、位置だけの行も10秒おきかそれより長い間隔で残す
 4. 終わったら「CSVで保存」。家のPCは `systemctl --user stop lora-beacon`

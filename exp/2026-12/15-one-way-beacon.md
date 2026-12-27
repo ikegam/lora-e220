@@ -6,7 +6,7 @@
 - **成功の条件: 60分以内に4ビットを受け取る**
 
 ## 方法
-- 送る側は、6バイトの短い電波を平均2秒おきに出し続ける。中身は4ビットの値、連番、CRC ([形式](../docs/protocol.md#ビーコン))
+- 送る側は、6バイトの短い電波を平均2秒おきに出し続ける。中身は4ビットの値、連番、CRC ([形式](../../docs/protocol.md#ビーコン))
 - 1回の電波は計算で255ms。4〜6バイトなら同じ長さで、多くはプリアンブルなので、これより縮めても得はほとんどない
 - 間隔は±10%の範囲で毎回ずらす。5秒おきのTab5のpingなどと、ぶつかり続けないようにするため
 - 混んでいてモデムが送らなかったら、0.2〜1秒待って同じ番号で送り直す
@@ -24,7 +24,7 @@
 | 3000回に1回 | 0.6 | 45% | 12% |
 
 ## 当日の手順
-送る側も受ける側も、`lora0` を動かしたまま、そのL2の機能を使う ([設計](../docs/stack.md))。家のPCには入れてある。**会社のPC (lager) は、出かける前に新しい版にする:**
+送る側も受ける側も、`lora0` を動かしたまま、そのL2の機能を使う ([設計](../../docs/stack.md))。家のPCには入れてある。**会社のPC (lager) は、出かける前に新しい版にする:**
 ```sh
 cd ~/work/lora-e220
 git pull
@@ -65,7 +65,7 @@ systemctl --user stop lora-beacon                                    # 家のPC
 家で送った数は `cut -f3 ~/work/lora-e220/logs/beacon-send-*.tsv | sort | uniq -c`、送った値は `~/.config/lora-beacon.conf`。
 
 ### 向きを逆にするとき
-会社で `e220 loraping --beacon 9` (スマホなら、[Webページ](../web/README.md)の「ビーコンを送る」)。家では、出かける前に次を動かす。
+会社で `e220 loraping --beacon 9` (スマホなら、[Webページ](../../web/README.md)の「ビーコンを送る」)。家では、出かける前に次を動かす。
 ```sh
 systemctl --user stop lora-beacon
 systemd-run --user --unit=beacon-listen systemd-inhibit --what=sleep:idle:handle-lid-switch \

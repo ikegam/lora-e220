@@ -1,6 +1,6 @@
 # 距離試験の記録の形式
 
-Tab5とPCがそれぞれCSVを書き、`map.rb` がGPXと時刻で結合する。電文の形式は [protocol.md](protocol.md)。
+Tab5とPCがそれぞれCSVを書き、[`map.rb`](../exp/2026-12/map.rb) がGPXと時刻で結合する。電文の形式は [protocol.md](protocol.md)。
 
 ## 共通
 - UTF-8、カンマ区切り、1行目は列名。引用符は使わない。値がないときは空にする
@@ -94,8 +94,8 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 
 ## 地図を作る
 ```
-ruby map.rb 記録.gpx tab5.csv logs/home-20260101.csv --home 緯度,経度
-ruby map.rb 記録.gpx tab5.csv logs/home-20260101.csv --home 緯度,経度 --public
+ruby exp/2026-12/map.rb 記録.gpx tab5.csv logs/home-20260101.csv --home 緯度,経度
+ruby exp/2026-12/map.rb 記録.gpx tab5.csv logs/home-20260101.csv --home 緯度,経度 --public
 ```
 - 家の位置は、`logs/home.txt` に `緯度,経度` と書いておけば `--home` を省ける
 - 位置は前後のGPXの点から補間する。点の間が30秒を超える区間は使わない。GPXアプリは、止まっている間も数秒ごとに記録する設定にする

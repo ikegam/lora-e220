@@ -8,12 +8,12 @@
 //! - [`Configurator`] reads and writes the settings in configuration mode.
 //! - [`beacon`] has the packet of the one-way test at the edge of the range.
 //! - [`coap`] has text messages over CoAP, with a queue for those that wait.
-//! - [`ip`] carries IPv4 packets, for a network interface.
+//! - [`ip`] carries IP packets, for a network interface.
 //! - [`sixlowpan`] does the same for IPv6, compressed as 6LoWPAN.
 //! - [`protocol`] has the packets of the range test and text messages.
 //!
 //! Where a comment names `exp/NN`, the behaviour was measured on hardware and
-//! is written up in that file of the repository.
+//! is written up in the file with that number in `exp/2026-12/`.
 #![no_std]
 extern crate alloc;
 #[cfg(any(test, all(feature = "linux", target_os = "linux")))]

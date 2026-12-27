@@ -1,5 +1,5 @@
 # Runs while the dongle is plugged in. Which dongle is said by
-# lora0.service.d/port.conf, made when installing (exp/13-ip-over-lora.md).
+# lora0.service.d/port.conf, made when installing (exp/2026-12/13-ip-over-lora.md).
 [Unit]
 Description=IP over LoRa (lora0)
 StartLimitIntervalSec=0

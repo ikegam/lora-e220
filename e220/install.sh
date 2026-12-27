@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds e220 and installs it with its services, also over an older version.
 # Before the first time: ~/.config/lora0.conf and the connection lora0, see
-# exp/13-ip-over-lora.md. No sudo.
+# exp/2026-12/13-ip-over-lora.md. No sudo.
 set -eu
 cd "$(dirname "$0")"
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user

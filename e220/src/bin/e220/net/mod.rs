@@ -54,7 +54,7 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
     let mtu = PIECES * (max - ip::OVERHEAD);
     let mut modem = Modem::new(SerialPort::open(port, config.baud)?, config)?;
     let mut tun = Tun::open(&name)
-        .map_err(|e| format!("{name}: {e} (does it exist, and is it yours? See exp/13-ip-over-lora.md)"))?;
+        .map_err(|e| format!("{name}: {e} (does it exist, and is it yours? See exp/2026-12/13-ip-over-lora.md)"))?;
     let mut l2 = socket.map(|path| L2::new(me, Some(path))).transpose()?;
     println!("{name}: {a}.{b}.{c}.{me} (packets up to {mtu} bytes) and {}, ports {:?}", Ipv6Addr::from(sixlowpan::address(me)), filter.ports);
 

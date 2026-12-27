@@ -1,6 +1,7 @@
 # 小さなテスト用の道具 (minitestは標準では入っていないので使わない)
 require 'tmpdir'
 ROOT = File.expand_path('..', __dir__)
+REPO = File.expand_path('../..', ROOT)
 
 module Check
   @passed = @failed = 0

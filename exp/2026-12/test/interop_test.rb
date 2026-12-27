@@ -3,7 +3,7 @@ require 'pty'
 require_relative 'helper'
 require_relative '../lib/strict_frame'
 
-crate = File.join(ROOT, 'e220')
+crate = File.join(REPO, 'e220')
 system('cargo', 'build', '--quiet', chdir: crate) || abort('e220 を作れない')
 target = ENV['CARGO_TARGET_DIR'] || File.join(crate, 'target')
 

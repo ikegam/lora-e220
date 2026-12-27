@@ -3,7 +3,7 @@
 - 趣旨: ドングルを `/dev/ttyUSB0` という文字の出入り口ではなく、`lora0` というIPネットワークの口として使う
 - 日付: 2026-12-26 / 状態: 2台のPCとTab5の間で動作
 - 条件: 1番 (lager) と2番 (session)、家の中 (約-45dBm)、SF9/125kHz、CH0、Strict Mode。Tab5の3番が5秒おきにpingを出している中で測定
-- 作り: 常駐プログラム `e220 net` (Rust、[e220/](../e220/README.md)) がTUNとドングルの間を運ぶ。IPは `10.220.0.番号`
+- 作り: 常駐プログラム `e220 net` (Rust、[e220/](../../e220/README.md)) がTUNとドングルの間を運ぶ。IPは `10.220.0.番号`
 
 ## 結果
 | 試したこと | 結果 |
@@ -115,7 +115,7 @@ rm -r ~/.local/bin/e220 ~/.config/systemd/user/lora0.service{,.d} ~/.config/lora
 ```
 
 ## ほかのプログラムと同時に使う
-`lora0` が動いている間、ドングルは `e220 net` が握っている。pingへの返事、速度測定への返事、`e220 loraping`、ビーコンは `e220 net` の中にあるので、いつでも使える。全体の設計とコマンドは [docs/stack.md](../docs/stack.md)。
+`lora0` が動いている間、ドングルは `e220 net` が握っている。pingへの返事、速度測定への返事、`e220 loraping`、ビーコンは `e220 net` の中にあるので、いつでも使える。全体の設計とコマンドは [docs/stack.md](../../docs/stack.md)。
 
 - 上の実験をしたときの `home.rb` は、`e220 home` の元になったRuby版
 - `e220 listen` や `measure/` のスクリプトは、`systemctl --user stop lora0` で止めてからドングルで直接使う

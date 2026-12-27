@@ -6,7 +6,7 @@ require 'optparse'
 require 'securerandom'
 require_relative 'lib/range_log'
 
-opt = { radius: 500.0, log_dir: File.join(__dir__, 'logs') }
+opt = { radius: 500.0, log_dir: File.join(__dir__, '../../logs') }
 parser = OptionParser.new do |o|
   o.banner = '使い方: ruby map.rb GPX HANDHELD_CSV [HOME_CSV] [オプション]'
   o.on('--home LAT,LON', '家の位置。省略すると logs/home.txt、なければGPXの最初の点') { |v| opt[:home] = v }
@@ -80,7 +80,7 @@ data = {
   end
 }.compact
 
-out = opt[:out] || File.join(__dir__, 'maps', opt[:public] ? 'range-public.html' : 'range.html')
+out = opt[:out] || File.join(__dir__, '../../maps', opt[:public] ? 'range-public.html' : 'range.html')
 FileUtils.mkdir_p(File.dirname(out))
 json = JSON.generate(data).gsub('<', '\u003c')
 File.write(out, File.read(File.join(__dir__, 'lib', 'map_template.html')).sub('"__DATA__"') { json })

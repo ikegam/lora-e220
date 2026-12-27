@@ -23,7 +23,7 @@ FIGS := $(patsubst %.d2,%.pdf,$(wildcard fig/*.d2)) $(patsubst %.gp,%.pdf,$(wild
 $(FIGS): all-in-fig ;
 
 ifneq ($(and $(shell command -v uplatex),$(shell command -v dvipdfmx)),)
-main.pdf: main.tex style/ieicej.cls ../photos/top.jpg $(FIGS)
+main.pdf: main.tex style/ieicej.cls ../exp/2026-12/photos/top.jpg $(FIGS)
 	$(TEX) main.tex >/dev/null || { tail -30 main.log; exit 1; }
 	$(TEX) main.tex >/dev/null
 	$(TEX) main.tex >/dev/null

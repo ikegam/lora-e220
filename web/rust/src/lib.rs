@@ -156,6 +156,10 @@ impl Session {
                         format!("{from}番から IPパケット {}バイト", packet.len())
                     }
                     Piece::More | Piece::Useless => format!("{}番から IPパケットの一部", data[2]),
+                    // The short form of `ip::shorten`
+                    Piece::Other if data.starts_with(b"LC") && data.len() > 5 => {
+                        format!("{}番から 短縮IP {}バイト", data[2], data.len())
+                    }
                     Piece::Other => {
                         let hex: Vec<_> =
                             data.iter().take(16).map(|b| format!("{b:02x}")).collect();

@@ -70,6 +70,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
     let mut six = sixlowpan::Assembler::default();
     // `send_at` is for IP and beacons only: the other answers can't wait.
     let (mut send_at, mut bench_at, mut busy_until, mut ip_idle_at) = (0, 0, 0, 0);
+    // Whom we pinged, and the `send_at` that waits for the answer.
+    let mut ping_wait = None::<(u8, u64)>;
     // Who sent the last ping, for a test that doesn't say who asks.
     let (mut bench, mut last_ping) = (Bench::new(me), None);
     let mut buf = [0; 2048];
@@ -147,8 +149,17 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 Piece::Useless => {}
                 Piece::Other => {
                     let quiet = if p.data.starts_with(b"LB") { BENCH_MS } else { ANSWER_MS };
-                    send_at = send_at.max(t + quiet);
                     let packet = Packet::decode(&p.data).filter(|_| p.data.len() == LEN);
+                    let answered = packet.as_ref().is_some_and(|a| {
+                        a.kind == Kind::Pong && a.to == me && ping_wait == Some((a.from, send_at))
+                    });
+                    if answered {
+                        // What the wait was for is here, and nobody answers a pong.
+                        ping_wait = None;
+                        send_at = t + GAP_MS;
+                    } else {
+                        send_at = send_at.max(t + quiet);
+                    }
                     if let (Some(l2), Some(packet)) = (&mut l2, packet) {
                         l2.received(&packet, p.rssi, t);
                         match packet.kind {
@@ -229,7 +240,15 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                             Item::Ping(_) | Item::Probe(_) => turn,
                             _ => 100,
                         };
-                        send_at = send_at.max(t + us as u64 / 1000 + answer);
+                        let until = t + us as u64 / 1000 + answer;
+                        // Only if nothing else asks for a longer wait.
+                        ping_wait = match item {
+                            Item::Ping(_) | Item::Probe(_) if until >= send_at && address != BROADCAST => {
+                                Some((address as u8, until))
+                            }
+                            _ => None,
+                        };
+                        send_at = send_at.max(until);
                         continue;
                     }
                     Err(Error::Busy { until_ms }) => l2_at = until_ms.max(t + 1),

@@ -11,13 +11,18 @@ button{font:inherit;padding:12px 20px;min-height:48px;margin:0 4px 8px 0}
 #rssi{font-size:1.6rem}
 #beacon p{margin:4px 0}
 #beacon,#count,#saved{font-variant-numeric:tabular-nums}
+input[type=number]{font:inherit;width:4em;padding:10px;margin-right:12px}
+input[type=checkbox]{width:24px;height:24px;vertical-align:middle}
+label{white-space:nowrap}
+h2{font-size:1.1rem;margin:24px 0 8px}
+#pong{font-size:1.2rem;font-variant-numeric:tabular-nums}
 #state,#log{overflow-wrap:anywhere}
 ul{list-style:none;padding:0}
 li{border-top:1px solid #8886;padding:8px 0}
 .error{color:light-dark(#b00020,#ff8a80)}
 </style>
 <h1>LoRa受信</h1>
-<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波は出しません。使う間は、この画面を開いたままにしてください。</p>
+<p>ドングルをつないで、聞こえた電波を位置と一緒に記録します。電波を出すのはpingのときだけです。使う間は、この画面を開いたままにしてください。</p>
 <button id="connect">ドングルをつなぐ</button>
 <p id="state" role="status">まだつないでいません</p>
 <div id="beacon">
@@ -27,6 +32,11 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="rssi">--- dBm</p>
 <p id="total"></p>
 </div>
+<h2>loraping</h2>
+<p><label>自分の番号 <input id="me" type="number" min="1" max="254" inputmode="numeric"></label>
+<label>相手 <input id="peer" type="number" min="1" max="254" inputmode="numeric"></label></p>
+<button id="ping" disabled>ping</button> <label><input id="repeat" type="checkbox"> 5秒おきにくり返す</label>
+<p id="pong" role="status">自分の番号は、つないだドングルのラベルの番号です</p>
 <p id="place">位置: まだ</p>
 <p><span id="count">0</span>個 受信 (ビーコン以外も含む)</p>
 <ul id="log"></ul>
@@ -36,8 +46,8 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="saving" role="status"></p>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, choose, load } from './lora.js?2';
-import { Beacons, Store, csv } from './track.js';
+import { Dongle, choose, load } from './lora.js?3';
+import { Beacons, Pings, Store, csv } from './track.js?3';
 const rust = load();
 const store = Store.open();
 const $ = id => document.getElementById(id);
@@ -99,6 +109,41 @@ function refresh() {
 }
 setInterval(refresh, 1000);
 
+// Straight over the radio, below IP: whatever answers there is `e220 home`, not the network.
+const PING_EVERY_MS = 5000;
+const pings = new Pings();
+let pingAt = 0;
+function pong(text, error = false) { $('pong').textContent = text; $('pong').className = error ? 'error' : ''; }
+function numbers() {
+  const [me, peer] = ['me', 'peer'].map(id => $(id).valueAsNumber);
+  const good = n => Number.isInteger(n) && n >= 1 && n <= 254;
+  return good(me) && good(peer) && me !== peer ? { me, peer } : null;
+}
+function ping() {
+  const n = numbers();
+  if (!n) { $('repeat').checked = false; return pong('自分と相手の番号を、1〜254の違う数で入れてください', true); }
+  if (!port || pings.waiting) return;
+  const seq = pings.next();
+  if (!port.ping(n.me, n.peer, seq)) return pong('まだ送れません。もう一度押してください', true);
+  pingAt = performance.now();
+  pings.start(pingAt, n.me, n.peer, seq);
+  pong(`${n.peer}番の返事を待っています…`);
+}
+setInterval(() => {
+  const w = pings.missed(performance.now());
+  if (w) {
+    pong(`${w.peer}番から返事なし (${pings.answered}/${pings.sent})`);
+    note(`${w.peer}番から返事なし #${w.seq}`);
+    keep('no-answer', { peer: w.peer, seq: w.seq });
+  }
+  if ($('repeat').checked && port && !pings.waiting && performance.now() - pingAt >= PING_EVERY_MS) ping();
+}, 200);
+$('ping').onclick = ping;
+for (const id of ['me', 'peer']) {
+  try { $(id).value = localStorage.getItem(`lora-${id}`) ?? ''; } catch { /* not kept then */ }
+  $(id).onchange = () => { try { localStorage.setItem(`lora-${id}`, $(id).value); } catch { /* same */ } };
+}
+
 async function run(link) {
   port = new Dongle(link, await rust);
   await port.open();
@@ -107,6 +152,7 @@ async function run(link) {
   watchPlace();
   navigator.storage?.persist?.().catch(() => {});
   keep('start');
+  $('ping').disabled = false;
   let silent = false;
   await port.run((kind, text, level) => {
     if (kind === 2) return state(`受信中。まわりの雑音 ${level}dBm`);
@@ -121,6 +167,17 @@ async function run(link) {
       refresh();
       text = `ビーコン 値${value} #${seq}`;
       keep('beacon', { rssi, value, seq });
+    } else if (kind === 5) {
+      const [from, to, seq, there] = text.split(' ').map(Number);
+      const rtt = pings.answer(performance.now(), from, to, seq);
+      text = `${from}番 → ${to}番 返事 #${seq}`;
+      if (rtt === null) keep('other', { rssi, text });
+      else {
+        const dbm = n => n ? `${n}dBm` : '不明';
+        pong(`${from}番 ${rtt}ms  こちら ${dbm(level)}、相手側 ${dbm(there)} (${pings.answered}/${pings.sent})`);
+        text += ` ${rtt}ms`;
+        keep('pong', { rssi, peer: from, seq, rtt, there: there || null });
+      }
     } else keep('other', { rssi, text });
     show(level ? `${text}  ${level}dBm` : text);
   });
@@ -137,7 +194,9 @@ $('connect').onclick = async () => {
     if (port) keep('stop');
     try { await port?.close(); } catch { /* already gone */ }
     port = null;
+    pings.waiting = null;
   }
+  $('ping').disabled = true;
   $('connect').disabled = false;
 };
 $('csv').onclick = async () => {

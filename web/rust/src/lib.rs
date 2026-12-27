@@ -5,8 +5,8 @@
 //! one buffer in each direction, so no binding generator is needed.
 use e220::beacon::Beacon;
 use e220::ip::{Assembler, Piece};
-use e220::protocol::{split_rssi, Decoder, Kind, Rx};
-use e220::{Config, Event, MayLosePacket, Modem, Transport, BROADCAST};
+use e220::protocol::{split_rssi, Decoder, Kind, Packet, Rx};
+use e220::{Config, Event, MayLosePacket, Modem, Target, Transport, BROADCAST};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::convert::Infallible;
@@ -67,6 +67,7 @@ impl Transport for Usb {
 pub enum Shown {
     Received { text: String, rssi: Option<i16> },
     Beacon { beacon: Beacon, rssi: Option<i16> },
+    Pong { pong: Packet, rssi: Option<i16> },
     Status { noise: i16 },
     NoStatus,
 }
@@ -102,6 +103,18 @@ impl Session {
         self.modem.ask_status(now, MayLosePacket).is_ok()
     }
 
+    /// Sends a ping, below IP: `home` on the other side answers. The answer
+    /// goes to `from`, so that must be our dongle's address. False if it is
+    /// too early for another packet.
+    pub fn ping(&mut self, now: u64, from: u8, to: u8, seq: u16, unix: u32) -> bool {
+        let target = Target::Address {
+            address: to as u16,
+            channel: self.modem.config().channel,
+        };
+        let ping = Packet::ping(from, to, seq, unix).encode();
+        self.modem.send(now, target, &ping).is_ok()
+    }
+
     /// Call after `arrived`, and every 50 ms or so.
     pub fn poll(&mut self, now: u64) -> Option<Shown> {
         loop {
@@ -120,6 +133,7 @@ impl Session {
 
     fn describe(&mut self, item: Rx) -> Shown {
         let (text, rssi) = match item {
+            Rx::Packet(pong, rssi) if pong.kind == Kind::Pong => return Shown::Pong { pong, rssi },
             Rx::Packet(p, rssi) => {
                 let what = match p.kind {
                     Kind::Ping => "ping",
@@ -241,9 +255,16 @@ pub extern "C" fn ask_status(now: f64) -> u32 {
     page(|p| p.session.ask_status(now as u64) as u32)
 }
 
+/// 1 if the ping is on its way, 0 if it is too early for one.
+#[no_mangle]
+pub extern "C" fn ping(now: f64, from: u32, to: u32, seq: u32, unix: u32) -> u32 {
+    page(|p| p.session.ping(now as u64, from as u8, to as u8, seq as u16, unix) as u32)
+}
+
 /// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
 /// the noise. 3: the modem doesn't answer. 4: beacon, the text is its value
-/// and number, `level` as for 1.
+/// and number, `level` as for 1. 5: answer to a ping, the text is who sent it,
+/// to whom, its number, and how strong the ping was there (0: unknown).
 #[no_mangle]
 pub extern "C" fn poll(now: f64) -> u32 {
     page(|p| {
@@ -252,6 +273,10 @@ pub extern "C" fn poll(now: f64) -> u32 {
             Some(Shown::Received { text, rssi }) => (1, rssi.unwrap_or(0), text),
             Some(Shown::Beacon { beacon: b, rssi }) => {
                 (4, rssi.unwrap_or(0), format!("{} {}", b.value, b.seq))
+            }
+            Some(Shown::Pong { pong: p, rssi }) => {
+                let there = p.home_rssi.unwrap_or(0);
+                (5, rssi.unwrap_or(0), format!("{} {} {} {there}", p.from, p.to, p.seq))
             }
             Some(Shown::Status { noise }) => (2, noise, String::new()),
             Some(Shown::NoStatus) => (3, 0, String::new()),
@@ -331,6 +356,21 @@ mod tests {
         // Damaged: only its bytes are shown.
         s.arrived(&delivered(&hex("56 96 12 35 0f 3d")));
         assert_eq!(texts(&mut s, 1), ["6バイト: 56 96 12 35 0f 3d"]);
+    }
+
+    #[test]
+    fn ping_and_answer() {
+        let mut s = Session::new();
+        assert!(s.ping(0, 3, 1, 1, 0));
+        // To address 1 on channel 0; the packets are from docs/protocol.md
+        let ping = hex("00 01 00 4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0");
+        assert_eq!(s.to_send(), Some(ping));
+        assert!(!s.ping(100, 3, 1, 2, 0), "the first is still on the air");
+        s.arrived(&delivered(&hex("4c 52 12 01 03 00 01 6b 2f 2d b0 c7 00 07 4e f7")));
+        let Some(Shown::Pong { pong, rssi }) = s.poll(900) else { panic!() };
+        assert_eq!((pong.from, pong.to, pong.seq), (1, 3, 1));
+        assert_eq!((pong.home_rssi, rssi), (Some(-57), Some(-57)));
+        assert!(s.ping(5000, 3, 1, 2, 0));
     }
 
     #[test]

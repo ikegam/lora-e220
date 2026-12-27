@@ -93,6 +93,11 @@ export class Dongle {
     } finally { clearInterval(timer); }
   }
 
+  // Sent within TICK_MS. `from` is this dongle's own number. False: too early for another one.
+  ping(from, to, seq) {
+    return this.rust.ping(performance.now(), from, to, seq, Math.floor(Date.now() / 1000)) === 1;
+  }
+
   async #receive(show) {
     for (;;) {
       const bytes = await this.link.read();

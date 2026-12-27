@@ -36,8 +36,36 @@ const COLUMNS = {
   unix_ms: r => r.at, time: r => new Date(r.at).toISOString(), kind: r => r.kind, rssi_dbm: r => r.rssi,
   value: r => r.value, seq: r => r.seq, lat: r => r.lat, lon: r => r.lon,
   accuracy_m: r => r.accuracy, fix_age_s: r => r.fixAge, text: r => r.text,
+  peer: r => r.peer, rtt_ms: r => r.rtt, there_rssi_dbm: r => r.there,
 };
 const cell = v => /[",\n]/.test(v ??= '') ? `"${v.replaceAll('"', '""')}"` : v;
+
+// Pings, one at a time.
+export class Pings {
+  static ANSWER_MS = 4000;
+  sent = 0;
+  answered = 0;
+  waiting = null; // { at, peer, seq }
+  #seq = Math.floor(Math.random() * 0x10000);
+
+  next() { return this.#seq = (this.#seq + 1) & 0xffff; }
+  start(at, me, peer, seq) { this.sent++; this.waiting = { at, me, peer, seq }; }
+  // The round trip in ms if this is the answer we wait for.
+  answer(at, from, to, seq) {
+    const w = this.waiting;
+    if (!w || w.peer !== from || w.me !== to || w.seq !== seq) return null;
+    this.answered++;
+    this.waiting = null;
+    return Math.round(at - w.at);
+  }
+  // The ping that got no answer, once.
+  missed(now) {
+    const w = this.waiting;
+    if (!w || now - w.at < Pings.ANSWER_MS) return null;
+    this.waiting = null;
+    return w;
+  }
+}
 
 export function csv(rows) {
   const lines = rows.map(r => Object.values(COLUMNS).map(f => cell(f(r))).join(','));

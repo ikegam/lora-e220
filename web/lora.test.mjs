@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Dongle, UsbLink, SerialLink, choose } from './lora.js';
-import { Beacons, csv } from './track.js';
+import { Beacons, Pings, csv } from './track.js';
 
 const hex = s => s.trim().split(/\s+/).map(x => parseInt(x, 16));
 const frame = body => { const f = [body.length + 1, ...body]; return [...f, f.reduce((a, b) => a ^ b)]; };
@@ -65,7 +65,22 @@ test('the record as CSV', () => {
   assert.equal(csv([
     { at, kind: 'beacon', rssi: -101, value: 9, seq: 4660, lat: 35.5, lon: 139.5, accuracy: 8, fixAge: 1.2 },
     { at, kind: 'other', rssi: null, text: '3番 → 1番 「a","b」' },
-  ]), 'unix_ms,time,kind,rssi_dbm,value,seq,lat,lon,accuracy_m,fix_age_s,text\n'
-    + `${at},2026-12-27T05:00:00.000Z,beacon,-101,9,4660,35.5,139.5,8,1.2,\n`
-    + `${at},2026-12-27T05:00:00.000Z,other,,,,,,,,"3番 → 1番 「a"",""b」"\n`);
+  ]), 'unix_ms,time,kind,rssi_dbm,value,seq,lat,lon,accuracy_m,fix_age_s,text,peer,rtt_ms,there_rssi_dbm\n'
+    + `${at},2026-12-27T05:00:00.000Z,beacon,-101,9,4660,35.5,139.5,8,1.2,,,,\n`
+    + `${at},2026-12-27T05:00:00.000Z,other,,,,,,,,"3番 → 1番 「a"",""b」",,,\n`);
+});
+
+test('an answer belongs to its ping', () => {
+  const p = new Pings();
+  p.start(1000, 3, 2, 7);
+  assert.equal(p.answer(2000, 2, 3, 6), null); // to an earlier one
+  assert.equal(p.answer(2000, 1, 3, 7), null); // from someone else
+  assert.equal(p.answer(2000, 2, 4, 7), null); // to someone else
+  assert.equal(p.missed(4999), null);
+  assert.equal(p.answer(2700.4, 2, 3, 7), 1700);
+  assert.equal(p.answer(2800, 2, 3, 7), null); // only once
+  p.start(6000, 3, 2, 8);
+  assert.equal(p.missed(10000).seq, 8);
+  assert.equal(p.missed(10001), null);
+  assert.deepEqual([p.answered, p.sent], [1, 2]);
 });

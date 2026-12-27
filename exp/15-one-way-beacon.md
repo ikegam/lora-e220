@@ -11,7 +11,8 @@
 - 間隔は±10%の範囲で毎回ずらす。5秒おきのTab5のpingなどと、ぶつかり続けないようにするため
 - 混んでいてモデムが送らなかったら、0.2〜1秒待って同じ番号で送り直す
 - 受ける側は、番号の違う電波で同じ値が2回来たら「確定」とする。連番の飛び方から受信率を出す
-- これまでに受けた最も弱い電波は-138dBm。今回はそれより弱いかもしれず、何百回に1回届けばよいほうとみている
+- これまでに受けた最も弱いビーコンは-141dBm。今回はそれより弱いかもしれず、何百回に1回届けばよいほうとみている
+- 前日に街中を歩いた結果 ([16](16-phone-walk.md)) では、200〜300mで約1割、300〜360mで49回に1回だった。いちばん遠い1個は約800m。**約6kmで0個でも、不具合とは限らない**
 
 1時間に約1,800回送る。1回ごとの届きやすさが一定なら、60分で受かる見込みは次のとおり。
 
@@ -51,6 +52,7 @@ systemd-inhibit --what=sleep:idle:handle-lid-switch \
 ```
 - `lora0` は動かしたままでよい。聞いている間、このPCは何も送らない。ドングルを挿し直しても、続きから聞く
 - ドングルを置いたら、場所の名前 (例: `窓1 右`) を打ってEnter。場所ごとに、聞いた時間と受信率が分かれる。同じ名前を打つと、前の続きになる
+- アンテナは縦に立て、窓際のなるべく高い所で、家の方向が開けている場所から試す。どちらもまだ効果を測っていないが、家側のアンテナも縦なので向きをそろえる
 - 1か所で10分以上は待つ。受かるたびに音が鳴る
 - 2つ挿すなら、`lora0` を通さない: `systemctl --user disable --now lora-home lora0` のあと、`e220 beacon listen /dev/ttyUSB0 /dev/ttyUSB1` のようにポートを並べる (戻すときは `enable --now`)。同じ電波は1回と数える
 - Ctrl-Cで終わり、まとめが出る。記録は `logs/beacon-listen-日付.tsv` にその場で書かれるので、途中でPCが止まっても残る。画面の数は、起動し直すと0に戻る
@@ -63,7 +65,7 @@ systemctl --user stop lora-beacon                                    # 家のPC
 家で送った数は `cut -f3 ~/work/lora-e220/logs/beacon-send-*.tsv | sort | uniq -c`、送った値は `~/.config/lora-beacon.conf`。
 
 ### 向きを逆にするとき
-会社で `e220 loraping --beacon 9`。家では、出かける前に次を動かす。
+会社で `e220 loraping --beacon 9` (スマホなら、[Webページ](../web/README.md)の「ビーコンを送る」)。家では、出かける前に次を動かす。
 ```sh
 systemctl --user stop lora-beacon
 systemd-run --user --unit=beacon-listen systemd-inhibit --what=sleep:idle:handle-lid-switch \

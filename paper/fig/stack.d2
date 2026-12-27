@@ -1,0 +1,48 @@
+# Boxes on top of each other: what touches talks to each other. The widths
+# have to add up to 900 in each row.
+classes: {
+  row: {label: ""; grid-rows: 1; grid-gap: 0; style: {stroke-width: 0; fill: transparent}}
+  col: {label: ""; grid-columns: 1; grid-gap: 0; style: {stroke-width: 0; fill: transparent}}
+  name: {width: 100; style: {fill: "#444444"; font-color: "#ffffff"; stroke: "#222222"; font-size: 26}}
+  l4: {height: 90; style: {fill: "#e8f1fb"; stroke: "#222222"; font-size: 24}}
+  l3: {height: 90; style: {fill: "#e9f6ec"; stroke: "#222222"; font-size: 24}}
+  l2: {style: {fill: "#fff3dc"; stroke: "#222222"; font-size: 24}}
+  l1: {height: 80; style: {fill: "#f1ecf8"; stroke: "#222222"; font-size: 24}}
+}
+grid-columns: 1
+grid-gap: 0
+r4: {
+  class: row
+  n: "L4〜" {class: [name; l4]; style.fill: "#444444"; style.font-color: "#ffffff"}
+  ping: "ping、nc\nCoAP" {class: l4; width: 170}
+  home: "メッセージの\n蓄積と配送" {class: l4; width: 360}
+  loraping: "loraping\nビーコン" {class: l4; width: 270}
+}
+r3: {
+  class: row
+  n: "L3" {class: [name; l3]; style.fill: "#444444"; style.font-color: "#ffffff"}
+  tun: "IPv4   lora0 (TUN)\n10.220.0.N" {class: l3; width: 420}
+  socket: "ソケット lora0.l2\n(IPを通らない)" {class: l3; width: 380; style: {fill: "#ffffff"; stroke-dash: 4}}
+}
+r2: {
+  class: row
+  n: "L2\ne220\nnet" {class: name; height: 270}
+  body: {
+    class: col
+    upper: {
+      class: row
+      ip: {
+        class: col
+        save: "通信量の削減\n代理応答、キャッシュ" {class: l2; width: 420; height: 90}
+        carry: "IPの運搬\n選別、短縮、分割と組み立て" {class: l2; width: 420; height: 90}
+      }
+      ext: "L2の機能\nping、ビーコン、\n速度測定" {class: l2; width: 380; height: 180}
+    }
+    order: "送信順の決定と、送信できたかの確認" {class: l2; width: 800; height: 90}
+  }
+}
+r1: {
+  class: row
+  n: "L1" {class: [name; l1]; style.fill: "#444444"; style.font-color: "#ffffff"}
+  modem: "E220モデム   LoRa変復調、空き確認、局番号の照合" {class: l1; width: 800}
+}

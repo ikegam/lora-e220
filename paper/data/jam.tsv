@@ -1,0 +1,4 @@
+# exp/03: interferer compared with the wanted packet, arrived, overlapped
+"違うSF\n20 dB弱い"	10	10
+"違うSF\n31 dB強い"	0	14
+"同じSF\nほぼ同じ強さ"	7	12

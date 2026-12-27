@@ -1,0 +1,6 @@
+style/
+*.aux
+*.log
+*.dvi
+*.xbb
+fig/*.svg

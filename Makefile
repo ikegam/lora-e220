@@ -4,5 +4,5 @@
 # make clean      remove what was built, but not what is in git
 # make maintainer-clean   also the pictures, which need d2 to come back
 # One part only: make -C e220 check
-SUBDIRS := docs e220 web test
+SUBDIRS := docs e220 web test paper
 include mk/subdirs.mk

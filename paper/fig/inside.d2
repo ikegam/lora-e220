@@ -1,0 +1,34 @@
+# Inside of e220 net. Columns: down to the radio, functions of its own, up to
+# the computer. The widths have to add up to 900 in each row.
+classes: {
+  row: {label: ""; grid-rows: 1; grid-gap: 0; style: {stroke-width: 0; fill: transparent}}
+  io: {height: 60; style: {fill: "#e9f6ec"; stroke: "#222222"; font-size: 24}}
+  b: {width: 320; height: 90; style: {fill: "#fff3dc"; stroke: "#222222"; font-size: 24}}
+  x: {width: 260; height: 90; style: {fill: "#e8f1fb"; stroke: "#222222"; font-size: 24}}
+  w: {width: 900; height: 64; style: {fill: "#fff3dc"; stroke: "#222222"; font-size: 24}}
+}
+grid-columns: 1
+grid-gap: 0
+r0: {class: row
+  a: "lora0 から" {class: io; width: 320}
+  b: "lora0.l2" {class: io; width: 260}
+  c: "lora0 へ" {class: io; width: 320}
+}
+r1: {class: row
+  a: "↓ 選別\n宛先、ポート、同報" {class: b}
+  b: "要求の受付\n結果の通知" {class: x}
+  c: "↑ 選別\n許可したポートのみ" {class: b}
+}
+r2: {class: row
+  a: "↓ 削減\n代理応答、キャッシュ" {class: b}
+  b: "ping、ビーコン\n速度測定" {class: x}
+  c: "↑ 復元と組み立て\nLC、LI" {class: b}
+}
+r3: {class: row
+  a: "↓ 短縮と分割\nLC、LI" {class: b}
+  b: "PINGへの応答" {class: x}
+  c: "↑ 種類の判別\n先頭のバイトとCRC" {class: b}
+}
+r4: "送信順   応答とping > 速度測定 > ビーコン > IP" {class: w}
+r5: "送信完了の推定、応答を待つ時間、状態の問い合わせ" {class: w}
+r6: "E220モデム (UART 115,200 bps、Strict Mode)" {class: w; style.fill: "#f1ecf8"}

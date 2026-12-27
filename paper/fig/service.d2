@@ -1,0 +1,14 @@
+direction: right
+classes: {
+  b: {height: 90; style: {fill: "#fff3dc"; stroke: "#222222"; font-size: 24}}
+  h: {height: 90; style: {fill: "#f1ecf8"; stroke: "#222222"; font-size: 24}}
+}
+usb: "USBドングル\n挿す / 抜く" {class: h}
+dev: "systemdの\ndeviceユニット" {class: b}
+net: "lora0.service\n(e220 net)" {class: b}
+tun: "lora0\n(NetworkManager)" {class: b}
+apps: "lora-home\nlora-names" {class: b}
+usb -> dev: "udev" {style.font-size: 22}
+dev -> net: "WantedBy /\nBindsTo" {style.font-size: 22}
+net -> tun: "up / down" {style.font-size: 22}
+net -> apps: "連動" {style.font-size: 22}

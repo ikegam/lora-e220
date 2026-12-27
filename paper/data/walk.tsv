@@ -1,0 +1,15 @@
+# exp/16: direction of the walk, distance from (m; 300 = 300 to 360), beacons sent, received
+out	0	31	31
+out	50	31	16
+out	100	20	8
+out	150	18	7
+out	200	18	3
+out	250	23	2
+out	300	30	1
+back	0	37	36
+back	50	29	23
+back	100	19	8
+back	150	20	9
+back	200	20	1
+back	250	22	4
+back	300	19	0

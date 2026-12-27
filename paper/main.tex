@@ -22,7 +22,7 @@
 
 \begin{document}
 \begin{abstract}
-LoRaの無線モジュールをLinuxのIPネットワークインターフェースとして使う方式を設計し，実装した．はじめに，市販の920\,MHz帯モジュール4台を用いて，送信時間，混信，連続送信，状態の問い合わせの影響を測定した．送信時間は低データレート最適化を含む計算式と平均0.2\,ms前後の差で一致し，両方向の合計で使える速度は約1\,kbpsであった．また，前のパケットが終わる時刻に次を書き込むと末尾が失われること，受信中に状態を問い合わせると受信が失われることが分かった．これらの結果から，モデムを1つのプログラムが占有し，IPの運搬，送信順の決定，pingへの応答，ビーコンの送受信をまとめて担う構成とした．pingの代理応答，CoAPのキャッシュ，ヘッダーの省略により，電波に出す量を減らす．IPv6は6LoWPANの方式で圧縮する．実機ではping，UDP，TCP，CoAPが動作し，IPv6のCoAPの往復はIPv4より約0.1秒長いだけであった．住宅地を歩いた測定では，6バイトのビーコンが50\,mまでほぼすべて，200\,mまで半分前後届いた．
+LoRaの無線モジュールをLinuxのIPネットワークインターフェースとして使う方式を設計し，実装した．はじめに，市販の920\,MHz帯モジュール4台を用いて，送信時間，混信，連続送信，状態の問い合わせの影響を測定した．送信時間は低データレート最適化を含む計算式と平均0.2\,ms前後の差で一致し，両方向の合計で使える速度は約1\,kbpsであった．また，前のパケットが終わる時刻に次を書き込むと末尾が失われること，受信中に状態を問い合わせると受信が失われることが分かった．これらの結果から，モデムを1つのプログラムが占有し，IPの運搬，送信順の決定，pingへの応答，ビーコンの送受信をまとめて担う構成とした．pingの代理応答，CoAPのキャッシュ，ヘッダーの省略で通信量を減らす．IPv6は6LoWPANの方式で圧縮する．実機ではping，UDP，TCP，CoAPが動作し，IPv6のCoAPの往復はIPv4より約0.1秒長いだけであった．代理応答により，pingの往復は1.74秒から0.85秒に縮んだ．住宅地を歩いた測定では，6バイトのビーコンが50\,mまでほぼすべて，200\,mまで半分前後届いた．
 \end{abstract}
 \begin{keyword}
 LoRa，LPWAN，IP，6LoWPAN，ネットワークインターフェース
@@ -46,22 +46,36 @@ LoRaは低い電力で遠くまで届くことを特長とする無線方式で�
 \begin{itemize}
 \item 市販モジュールの送信時間，混信，書き込み時刻の影響を実測し，上位の設計で守るべき条件を示す（\ref{sec:modem}章）．
 \item モデムを占有する1つのプログラムに第2層の機能を集め，IPとして見える範囲を保ったまま，電波に出す量を減らす構成を示す（\ref{sec:design}章）．
-\item 実機での通信時間と，住宅地での到達距離を示す（\ref{sec:eval}章）．
+\item 実機での通信時間，削減の効果，住宅地での到達距離を示す（\ref{sec:eval}章）．
 \end{itemize}
 
 \section{関連研究}
 LoRaの物理層と，その上のLoRaWANについては，性能の測定と限界の分析が多く行われてきた\cite{augustin}．到達距離は陸上と水上で測定されている\cite{petajajarvi}．同じチャンネルを多数の端末で使うときの限界\cite{bor}や，拡散率（SF）が異なる信号の間でも混信が起きること\cite{croce}も知られている．
 
-低速の無線でIPを運ぶ方法としては，IEEE~802.15.4向けにIPv6パケットを分割，圧縮する6LoWPAN\cite{rfc4944,rfc6282}があり，LPWAN向けには，両端が共有する規則でヘッダーを省くSCHC\cite{rfc8724}と，そのLoRaWANへの適用\cite{rfc9011}が標準化されている．これらは多様な端末やゲートウェイを含む網を対象とする．端末どうしが直接通信する構成では，時分割のMACをLoRaの上に載せる研究がある\cite{dsme}．
+低速の無線でIPを運ぶ方法としては，IEEE~802.15.4向けにIPv6パケットを分割，圧縮する6LoWPAN\cite{rfc4944,rfc6282}があり，LPWAN向けには，両端が共有する規則でヘッダーを省くSCHC\cite{rfc8724}と，そのLoRaWANへの適用\cite{rfc9011}が標準化されている．端末どうしが直接通信する構成では，時分割のMACをLoRaに載せ，その上で6LoWPANを使う6LoRa\cite{sixlora}がある．Linuxでは，KISS形式の無線機をネットワークインターフェースにする\code{tncattach}\cite{tncattach}が公開されている．本研究との違いを表\ref{tab:related}に示す．
 
-本研究は，変復調や空き確認がモジュールの中に閉じていて変更できない，という条件に立つ．その条件で，数局が直接通信する小さな網を，Linuxの普通のインターフェースとして使うことを目的とする．ヘッダーの省略は低速回線での圧縮\cite{rfc1144}と，代理の応答は経路の途中で性能を補う中継\cite{rfc3135}と同じ考え方であり，それらをモデム固有の動作への対処とまとめて，1つの利用者プログラムに実装した点に特徴がある．
+\begin{table}[tb]
+\caption{LoRaなどでIPを運ぶ方式の比較}\ecaption{Comparison with other ways of carrying IP over LoRa and similar radios.}\label{tab:related}
+\centering\footnotesize\tabcolsep=2.5pt
+\begin{tabular}{lcccc}\hline
+ & SCHC\cite{rfc9011} & 6LoRa & tncattach & 本方式\\\hline
+対象 & LoRaWAN & 組み込みOS & Linux & Linux\\
+局の直接通信 & なし & あり & あり & あり\\
+圧縮 & SCHC & 6LoWPAN & 記載なし & 独自/6LoWPAN\\
+代理応答など & 記載なし & 記載なし & 記載なし & あり\\\hline
+\end{tabular}
+\end{table}
+
+本研究は，変復調や空き確認がモジュールの中に閉じていて変更できない，という条件に立つ．その条件で，数局が直接通信する小さな網を，Linuxの普通のインターフェースとして使うことを目的とする．ヘッダーの省略は低速回線での圧縮\cite{rfc1144}と，代理の応答は経路の途中で性能を補う中継\cite{rfc3135}と同じ考え方であり，それらをモデム固有の動作への対処とあわせて実装し，効果を実機で確かめた点に特徴がある．
 
 \section{測定に用いた機器}\label{sec:setup}
 \subsection{無線モジュール}
-測定にはLoRaモジュールE220-900T22S(JP)\cite{datasheet}を載せたUSBドングル4台を用いた（図\ref{fig:photo}）．ホストからはUSB-UART変換IC（CH340）を通したシリアルポートに見える．設定を表\ref{tab:config}に示す．以下，各局を設定したアドレス（1〜4番）で呼ぶ．
+測定にはLoRaモジュールE220-900T22S(JP)\cite{datasheet}を載せたUSBドングル4台を用いた（図\ref{fig:photo}(a)）．ホストからはUSB-UART変換IC（CH340）を通したシリアルポートに見える．設定を表\ref{tab:config}に示す．以下，各局を設定したアドレス（1〜4番）で呼ぶ．
 
-\begin{figure}[tb]\centering\includegraphics[width=0.62\linewidth]{top.jpg}
-\caption{測定に用いた4台のUSBドングル}\ecaption{Four USB dongles used in the measurements.}\label{fig:photo}\end{figure}
+\begin{figure}[tb]\centering
+\includegraphics[width=0.42\linewidth]{top.jpg}\hfill\includegraphics[width=0.55\linewidth]{room}
+\caption{左から(a)測定に用いた4台のUSBドングル，(b)屋外の測定での屋内の局の位置（略図）}
+\ecaption{(a) USB dongles used, (b) location of the indoor station (sketch).}\label{fig:photo}\end{figure}
 
 \begin{table}[tb]
 \caption{無線モジュールの標準の設定}\ecaption{Default settings of the modules.}\label{tab:config}
@@ -74,13 +88,11 @@ LoRaの物理層と，その上のLoRaWANについては，性能の測定と限
 拡散率，帯域幅 & SF9，125\,kHz\\
 UART & 115,200\,bps\\
 最大データ長 & 200バイト\\
-宛先の指定 & 固定送信（アドレスとチャンネル）\\
-受信の形式 & Strict Mode（長さと検査値つき）\\
 空き確認の時間切れ & 約100\,ms\\\hline
 \end{tabular}
 \end{table}
 
-モジュールは，送信の前に周囲の電波を調べる空き確認（キャリアセンス）を自動で行う．固定送信では，書き込むデータの先頭の3バイトで宛先のアドレスとチャンネルを指定し，受信側は自局あてと同報（FFFF）だけをUARTに出す．Strict Modeでは，受信したデータに長さと検査値が付くため，パケットの境界が確実に分かる．
+モジュールは，送信の前に周囲の電波を調べる空き確認（キャリアセンス）を自動で行う．本研究では，宛先を指定する固定送信と，Strict Modeという受信形式を使う．固定送信では，書き込むデータの先頭の3バイトで宛先のアドレスとチャンネルを指定し，受信側は自局あてと同報（FFFF）だけをUARTに出す．Strict Modeでは，受信したデータに長さと検査値が付くため，パケットの境界が確実に分かる．
 
 \subsection{局の構成}
 ホストにはLinuxを動かすPC 2台，小型端末M5Stack Tab5，Androidスマートフォンを用いた．Tab5にはpingとCoAPなど必要な範囲だけのIP処理を実装し，スマートフォンでは，ブラウザからUSB経由でモジュールを直接操作するWebページを用いた．机上の測定では4台を1つのUSBハブに並べ，条件ごとに拡散率などを変えた．測定に使ったプログラムと，結果をまとめた記録は公開している\cite{repo}．
@@ -232,20 +244,20 @@ pingのコマンド\code{loraping}は，イーサネットの\code{arping}に相
 
 \section{評価}\label{sec:eval}
 \subsection{IP通信の時間}
-2台のPCとTab5の間で，\code{lora0}を通して測った往復時間を図\ref{fig:latency}(a)に示す．いずれも\ref{sec:save}節の削減を導入する前の値である．84バイトのpingは6回すべて成功し，1.70秒であった．428バイトのpingは3つに分割され，7.4〜7.6秒かかった．TCPは接続から1行の往復までに6.3〜6.4秒を要した．測定中はTab5が5秒ごとに別のpingを送っていた．各項目の試行は2〜14回と少ない．
+2台のPCとTab5の間の往復時間を，\ref{sec:save}節の削減を導入する前に測った．84バイトのpingは6回すべて成功し，1.70秒であった．428バイトのpingは3つに分割され，7.4〜7.6秒かかった．TCPは接続から1行の往復までに6.3〜6.4秒を要した．測定中はTab5が5秒ごとに別のpingを送っていた．各項目の試行は2〜14回と少ない．
 
 \begin{figure}[tb]\centering
-\includegraphics[width=0.49\linewidth]{latency}\hfill\includegraphics[width=0.49\linewidth]{overhead}
-\caption{通信の時間（SF9）．左から(a)\code{lora0}を通した往復時間（削減の導入前），(b)UDPの送信時間の計算値（$h=3$）}
-\ecaption{Timing (SF9): (a) round trips over \code{lora0} before traffic reduction, (b) calculated time on air for UDP.}\label{fig:latency}\end{figure}
+\includegraphics[width=0.49\linewidth]{save}\hfill\includegraphics[width=0.49\linewidth]{overhead}
+\caption{通信の時間（SF9）．左から(a)削減の有無による往復時間（各30回），(b)UDPの送信時間の計算値（$h=3$）}
+\ecaption{Timing (SF9): (a) round trips without and with traffic reduction, (b) calculated time on air for UDP.}\label{fig:latency}\end{figure}
 
-CoAPでは，標準の再送時間（2秒）が往復時間に対して短すぎた．最初の待ち時間を3.5〜5.25秒とし，再送を2回までとした．2台のPCからTab5の状態を取得する試験では，合わせて14回すべてが成功し，1.3〜2.2秒かかった．
+CoAPでは，標準の再送時間（2秒）が往復時間に対して短すぎた．最初の待ち時間を3.5〜5.25秒とし，再送を2回までとした．
 
 \subsection{通信量の削減の効果}
-ヘッダーの省略と圧縮で送信時間がどれだけ減るかを，式(\ref{eq:airtime})で計算した（図\ref{fig:latency}(b)）．LC形式で一方のポートだけを送る場合，143〜164\,ms短くなる．データが20バイトなら約26\,\%，120バイトなら約14\,\%の短縮である．L6形式はLC形式より6バイト長いが，圧縮しないIPv4（LI形式）より21バイト短い．
+ヘッダーの省略と圧縮で送信時間がどれだけ減るかを，式(\ref{eq:airtime})で計算した（図\ref{fig:latency}(b)）．LC形式で一方のポートだけを送ると，143〜164\,ms短くなる．L6形式はLC形式より6バイト長いが，圧縮しないIPv4（LI形式）より21バイト短い．
 
 \begin{table}[tb]
-\caption{CoAPの往復時間（SF9，各30回）．バイト数は行きと帰りの無線パケットの長さ}\ecaption{CoAP round-trip times over IPv4 and IPv6 (SF9, 30 trials each).}\label{tab:six}
+\caption{CoAPの往復時間（SF9，各30回，バイト数は行き/帰り）}\ecaption{CoAP round trips over IPv4 and IPv6 (SF9, $n=30$).}\label{tab:six}
 \centering
 \begin{tabular}{llccc}\hline
 要求 & 形式 & バイト数 & 1回目で成功 & 中央値 [s]\\\hline
@@ -258,20 +270,18 @@ POST & IPv6（L6） & 122 / 18 & 29/30 & 1.49\\\hline
 
 IPv4とIPv6を実機で比べた結果を表\ref{tab:six}に示す．机上のTab5とPCの間で，存在しない資源へのGETと100バイトのPOSTを，2つの形式で交互に30回ずつ実行した．IPv6の往復は，どちらの要求でも約0.09秒長かった．往復で12バイト多いことによる送信時間の差は，式(\ref{eq:airtime})では約70\,msであり，差の大部分を説明できる．1回目の送信で成功しなかったのは120回中1回で，再送によって5.85秒で完了した．
 
-pingの代理応答では，1方向の送信時間が767\,msから316\,msになる（計算値）．同じ16バイトのPINGとPONGの往復は，Tab5とPCの間の実測で0.77秒であり，IPのまま送った場合の1.70秒の半分以下であった．
+削減の効果は，同じ2局の間で，機能を切った場合と使った場合を15回ずつ2度，順序を入れ替えて測った（図\ref{fig:latency}(a)）．対象は84バイトのping，存在しない資源へのGET，100バイトのPOST，状態を返す資源へのGETである．往復時間の中央値は，pingで1.74秒から0.85秒，GETで1.13秒から0.79秒，POSTで1.75秒から1.41秒に縮んだ．状態のGETは，応答を保存している間は0.00秒で返り，30回中26回は電波を使わなかった．1往復の送信時間は，計算では，pingで59\,\%，GETで33\,\%，POSTで20\,\%減る．GETの値は，ほかの要求を挟まずに別に測ったものである．pingの直後のGETは，pingの応答のために空ける時間が残るため0.99秒かかった．1回目の送信で成功しなかったのは，300回中5回であった．
 
-代理応答，キャッシュ，形式の自動選択の動作は，モデムの応答を模擬するプログラムを用いて確かめた．この環境では，2回目のCoAPのGETが1.5秒から0.00秒になった．ビーコンの送信と同時にpingを実行すると，往復は1.9〜2.9秒であった．これらは模擬環境での値であり，キャッシュなどの効果を実機で測るのは今後の課題である．
+ビーコンとの共存と，形式の自動選択は，モデムの応答を模擬するプログラムで確かめた．ビーコンの送信と同時にpingを実行すると，往復は1.9〜2.9秒であった．
 
 \subsection{住宅地での到達距離}
 \subsubsection{往復の通信}
-Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の局は，普段の開発に使う机（図\ref{fig:room}）と窓際に置いた．家の窓際に置いた局での受信と，Tab5に応答が戻った割合を図\ref{fig:walk}(a)に示す．最も遠くで受信できたのは約390\,m，往復できたのは約375\,mであったが，どちらもまれに届いただけである．
+Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の局は，普段の開発に使う机（図\ref{fig:photo}(b)）と窓際に置いた．家の窓際に置いた局での受信と，Tab5に応答が戻った割合を図\ref{fig:walk}(a)に示す．最も遠くで受信できたのは約390\,m，往復できたのは約375\,mであったが，どちらもまれに届いただけである．
 
 家のいずれかの局で受信した296個のうち，88個は応答がTab5に届かなかった．往復の成功だけを見ると，片方向の到達を低く見積もることになる．1か所に長くいた時間も含むため，割合はその距離での確率を表すものではない．
 
 \subsubsection{一方向のビーコン}
-次に，屋内の局から平均2秒間隔でビーコンを送り，スマートフォンで受信しながら歩いた．送信した局は，集合住宅の2階にある住戸の中で，LDKの隅の，バルコニーに面した窓の近くに置いた（図\ref{fig:room}）．建物は長辺がほぼ南北に延び，この窓はほぼ東を向く．南北には別の住戸が並ぶため，結果はこの配置に依存する．
-
-\fig{room}{fig:room}{ビーコンを送信した局の位置（略図．縮尺は正確でない）}{Location of the beacon transmitter (sketch, not to scale).}
+次に，屋内の局から平均2秒間隔でビーコンを送り，スマートフォンで受信しながら歩いた．送信した局は，集合住宅の2階にある住戸の中で，LDKの隅の，バルコニーに面した窓の近くに置いた（図\ref{fig:photo}(b)）．建物は長辺がほぼ南北に延び，この窓はほぼ東を向く．南北には別の住戸が並ぶため，結果はこの配置に依存する．
 
 距離ごとの受信率を図\ref{fig:walk}(b)に，受信したビーコンの強度を図\ref{fig:walk}(c)に示す．行きと帰りの合計では，50\,mまで68個中67個，50〜100\,mで60個中39個，100〜200\,mで77個中32個が届いた．200\,mを超えると，132個中11個であった．
 
@@ -285,21 +295,19 @@ Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の�
 逆方向では，スマートフォンから送った57個のうち1個だけが家に届いた．送信した位置は，家から約800\,m離れた高架を走る電車の中であった．一方，約340\,mの地点から送った28個は1つも届いていない．到達は距離だけでなく，道と建物の並びにも強く左右されるとみられる．
 
 \subsection{繰り返し送信による到達の見込み}
-受信率が低い場所でも，短いビーコンを繰り返せば，値を1つ伝えられる可能性がある．平均2秒間隔で60分送ると，約1,800個になる．1個ごとの受信率を$p$とし，各回が独立とすると，1個以上届く確率は$1-(1-p)^{1800}$である（図\ref{fig:walk}(d)）．$p$が1/1000でも83\,\%となる．2個以上の一致で値を確定すると，54\,\%に下がる．実際には受信率が時間とともに変わるので，これは目安にとどまる．
+受信率が低い場所でも，短いビーコンを繰り返せば，値を1つ伝えられる可能性がある．平均2秒間隔で60分送ると約1,800個になる．1個ごとの受信率を$p$とし，各回が独立なら，1個以上届く確率は$1-(1-p)^{1800}$である（図\ref{fig:walk}(d)）．$p$が1/1000でも83\,\%となる．2個以上の一致で値を確定すると，54\,\%に下がる．実際には受信率が時間とともに変わるので，これは目安にとどまる．
 
 \section{考察}
-第2層の機能を1つのプログラムに集めたことで，モデム固有の動作への対処を1か所にまとめられた．pingやCoAPのプログラムは，通常のIPネットワークと同じように書ける．
-
-削減の仕組みはIPの見え方を一部変える．CoAPの応答は最大で期限の分だけ古いことがあり，まとめて答えたpingの往復時間は短く出る．
+第2層の機能を1つのプログラムに集めたことで，モデム固有の動作への対処が1か所にまとまり，pingやCoAPのプログラムは，通常のIPネットワークと同じように書ける．一方，削減の仕組みはIPの見え方を一部変える．CoAPの応答は最大で期限の分だけ古いことがあり，まとめて答えたpingの往復時間は短く出る．
 
 IPv6を標準の方式で圧縮しても，独自のLC形式との差は6バイトで，往復時間への影響は小さい．IPv4を独自の形式で短くする利点は限られ，IPv6と標準の圧縮を中心にする構成も現実的である．
 
-残る限界は3つある．1つ目は速度で，全局が1つのチャンネルを分け合うため，局が増えるほど1局あたりの速度は下がる．ビーコンを平均2秒間隔で送るだけでも，時間の約13\,\%を占める．2つ目は隠れ端末である．空き確認は互いに聞こえない局の間の衝突を防げない．3つ目は測定の規模で，机上の試行は条件ごとに数回から十数回，屋外の測定は方式ごとに1回ずつにとどまる．
+残る限界は3つある．1つ目は速度で，全局が1つのチャンネルを分け合うため，局が増えるほど1局あたりの速度は下がる．ビーコンを平均2秒間隔で送るだけでも，時間の約13\,\%を占める．2つ目は隠れ端末である．空き確認は互いに聞こえない局の間の衝突を防げない．3つ目は測定の規模で，モジュールの特性の試行は条件ごとに数回から十数回，屋外の測定は方式ごとに1回ずつにとどまる．
 
 \section{むすび}
 市販のLoRaモジュールの特性を測定し，その結果に基づいて，LinuxのIPネットワークインターフェース\code{lora0}を設計，実装した．モデムを占有する1つのプログラムに第2層の機能を集めることで，両方向の合計が約1\,kbpsの回線でも，ping，UDP，TCP，CoAPによる通信ができることを確かめた．6LoWPANの方式で圧縮したIPv6も，IPv4に近い時間で使えた．
 
-今後は，キャッシュなどの効果を実機で測るとともに，家側の局を屋外の高い位置に置いた場合と，約6\,km離れた2局の間で，到達を調べる予定である．
+今後は，家側の局を屋外の高い位置に置いた場合と，約6\,km離れた2局の間で，到達を調べる予定である．
 
 \begin{thebibliography}{99}
 \bibitem{raza} U. Raza, P. Kulkarni, and M. Sooriyabandara, ``Low power wide area networks: An overview,'' IEEE Commun. Surveys Tuts., vol.19, no.2, pp.855--873, 2017.
@@ -311,7 +319,8 @@ IPv6を標準の方式で圧縮しても，独自のLC形式との差は6バイ�
 \bibitem{rfc6282} J. Hui, ed., and P. Thubert, ``Compression format for IPv6 datagrams over IEEE 802.15.4-based networks,'' RFC 6282, Sept. 2011.
 \bibitem{rfc8724} A. Minaburo, L. Toutain, C. Gomez, D. Barthel, and J.C. Z\'u\~niga, ``SCHC: Generic framework for static context header compression and fragmentation,'' RFC 8724, April 2020.
 \bibitem{rfc9011} O. Gimenez and I. Petrov, eds., ``Static context header compression and fragmentation (SCHC) over LoRaWAN,'' RFC 9011, April 2021.
-\bibitem{dsme} J. \'Alamos, P. Kietzmann, T.C. Schmidt, and M. W\"ahlisch, ``DSME-LoRa: Seamless long-range communication between arbitrary nodes in the constrained IoT,'' ACM Trans. Sensor Networks, vol.18, no.4, pp.1--43, Nov. 2022.
+\bibitem{sixlora} J. \'Alamos, T.C. Schmidt, and M. W\"ahlisch, ``6LoRa: Full stack IPv6 networking with DSME-LoRa on low power IoT nodes,'' Proc. 2023 Int. Conf. Embedded Wireless Systems and Networks (EWSN), pp.145--150, Sept. 2023.
+\bibitem{tncattach} M. Qvist, ``tncattach,'' https://github.com/markqvist/tncattach, 参照 Dec. 27, 2026.
 \bibitem{rfc1144} V. Jacobson, ``Compressing TCP/IP headers for low-speed serial links,'' RFC 1144, Feb. 1990.
 \bibitem{rfc3135} J. Border, M. Kojo, J. Griner, G. Montenegro, and Z. Shelby, ``Performance enhancing proxies intended to mitigate link-related degradations,'' RFC 3135, June 2001.
 \bibitem{datasheet} クレアリンクテクノロジー，``E220-900T22S(JP) ver.\,2.0 データシート，'' Rev.\,1.0.2, 2024.

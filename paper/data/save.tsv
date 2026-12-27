@@ -1,0 +1,5 @@
+# exp/18: median round trip (s) without and with traffic saving, from save-raw.tsv
+ping	1.74	0.85
+GET	1.13	0.79
+POST	1.75	1.41
+"状態GET"	1.36	0.00

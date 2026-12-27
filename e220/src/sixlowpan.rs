@@ -112,6 +112,13 @@ pub fn udp_packet(source: (Address, u16), destination: (Address, u16), data: &[u
     build_summed(UDP, source.0, destination.0, d, 6)
 }
 
+/// Source port, destination port and contents, if `packet` is UDP and undamaged.
+pub fn datagram(packet: &[u8]) -> Option<(u16, u16, &[u8])> {
+    let p = Ipv6::parse(packet).filter(|p| p.protocol == UDP && p.sum() == 0)?;
+    let &[a, b, c, d, _, _, _, _, ref data @ ..] = p.data else { return None };
+    Some((u16::from_be_bytes([a, b]), u16::from_be_bytes([c, d]), data))
+}
+
 /// The answer to a ping, if `packet` is one and undamaged.
 pub fn echo_reply(packet: &[u8]) -> Option<Vec<u8>> {
     let p = Ipv6::parse(packet)?;
@@ -559,14 +566,9 @@ impl Host {
             self.send(from, Some(answer));
             return Heard::Ping { from };
         }
-        match *p.data {
-            [a, b, c, d, _, _, _, _, ref data @ ..] if p.protocol == UDP && p.sum() == 0 => Heard::Udp {
-                from,
-                port: u16::from_be_bytes([a, b]),
-                to: u16::from_be_bytes([c, d]),
-                data: data.to_vec(),
-            },
-            _ => other,
+        match datagram(&packet) {
+            Some((port, to, data)) => Heard::Udp { from, port, to, data: data.to_vec() },
+            None => other,
         }
     }
 

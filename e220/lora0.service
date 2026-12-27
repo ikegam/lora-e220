@@ -8,8 +8,8 @@ StartLimitIntervalSec=0
 # PORT=/dev/serial/by-id/... and ADDRESS=1..254
 EnvironmentFile=%h/.config/lora0.conf
 ExecStartPre=/usr/bin/nmcli --wait 10 connection up lora0
-# lora0.l2: for `e220 loraping`. lora0-raw: for lora-home.
-ExecStart=%h/.local/bin/e220 net ${PORT} --address ${ADDRESS} --l2 %t/lora0.l2 --raw %t/lora0-raw
+# lora0.l2: for `e220 loraping`, lora-beacon and lora-home.
+ExecStart=%h/.local/bin/e220 net ${PORT} --address ${ADDRESS} --l2 %t/lora0.l2
 ExecStopPost=-/usr/bin/nmcli --wait 10 connection down lora0
 # Unplugged, the program ends before systemd sees it: without this, a restart
 # would wait for the dongle.

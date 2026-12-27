@@ -47,7 +47,7 @@
 
 | コマンド | 用途 | DIP |
 |---|---|---|
-| `e220 home PORT --address 番号` | 家側の返事役。pingに返事をし、文字メッセージとTab5の速度測定にも答える。1行打つと、最後に受信した相手に送る | ON・ON |
+| `e220 home --address 番号` | `lora0` の上で、文字メッセージを受け、預かり、記録する。1行打つと、最後にpingが来た相手に送る。pingと速度測定に答えるのは `e220 net` | ON・ON |
 | `e220 listen PORT...` | 家側の聞き役。受けたものを記録するだけ | ON・ON |
 | `e220 watch [ほかのPC...]` | 受信状況を1画面に表示。記録を読むだけで、ドングルには触らない。ほかのPCの `listen` の記録はsshで読む (`~/work/lora-e220` があること) | - |
 | `e220 coap get\|post 相手/場所 [文字]` | `lora0` の相手にCoAPで1回だけ聞く、送る ([exp/14](exp/14-coap.md)) | ON・ON |
@@ -79,7 +79,7 @@
 
 ### 共通
 - `lib/` measure/と地図が使う共通処理。`e220.rb` シリアル通信、`lora_packet.rb` と `strict_frame.rb` 電文、`range_log.rb` 記録の読み込み
-- テスト (ドングルは不要): `ruby test/run.rb` と、`e220/` で `cargo test`。前者は、Rubyの電文とRustの `e220 home` が話せることも確かめる
+- テスト (ドングルは不要): `ruby test/run.rb` と、`e220/` で `cargo test`。前者は、Rubyの電文とRustの `e220 ping`、`send` が話せることも確かめる
 
 ## 資料
 - ver2.0データシート: https://dragon-torch.tech/wp-content/uploads/2024/11/DS241012JA_E220-900T22Xv2_Rev.1.0.2.pdf

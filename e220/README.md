@@ -22,7 +22,6 @@ e220 config /dev/ttyUSB0 --key 12ab --tag lager-1
 e220 config scan --save ../backup
 
 # 通常モード (DIP ON・ON)
-e220 home /dev/ttyUSB0 --address 1 --logs ../logs
 e220 listen /dev/ttyUSB0 /dev/ttyUSB1
 e220 ping /dev/ttyUSB0 --from 4 --to 1
 e220 send /dev/ttyUSB0 --from 4 --to 1 --text こんにちは
@@ -35,6 +34,7 @@ e220 beacon listen /dev/ttyUSB0 /dev/ttyUSB1 --logs ../logs
 e220 watch session.local --logs ../logs
 
 # lora0 の上で
+e220 home --address 1 --logs ../logs
 e220 loraping 1
 e220 loraping --beacon 9
 e220 coap get tab5-lora.local/status
@@ -44,7 +44,7 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 全部の項目は、引数なしの `e220` で出る。
 
 - 同じポートを使えるプログラムは1つ。先に使っているものがあれば、`busy` と出て止まる
-- `lora0` が動いているPCでは、ポートに `$XDG_RUNTIME_DIR/lora0-raw` を渡す ([設計](../docs/stack.md))
+- `lora0` が動いているPCでは、ポートを使うコマンド (`listen`、`send`、`ping`、`status` など) は使えない。代わりに `e220 loraping` を使うか、`systemctl --user stop lora0` で止める ([設計](../docs/stack.md))
 - 通常モードではモデムの設定を読めない。既定 (115200bps、SF9/125kHz、CH0、Strict Mode) と違うなら、`--baud --sf --bw --channel --packet --strict --carrier` などで伝える
 
 ### 設定 (`config`)
@@ -56,14 +56,14 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 - `--tag` は、ドングルの中に残る名札 (16バイトまで、日本語なら5字)。動作には影響しない
 - `scan` は、挿したドングルの設定を順に表示し、`--save` のフォルダに保存する。通常モードのドングルにも問い合わせてしまい、意味のない短い電波が出ることがあるので、先にスイッチを2つともOFFにする
 
-### 返事役 (`home`)
-pingに返事をし、文字を受け、打った文字を送り、速度測定に答え、[記録](../docs/log-format.md)を書く。`lora0-raw` を使うときは、文字をCoAPで送り、届かなければ預かる ([14](../exp/14-coap.md))。サービスにもできる ([13](../exp/13-ip-over-lora.md#返事役も常設する))。
+### 文字の預かり役 (`home`)
+`lora0` の上で動く。文字を受け、打った文字をCoAPで送り、届かなければ預かる。受けたpingと一緒に[記録](../docs/log-format.md)する。pingと速度測定に答えるのは `net` ([14](../exp/14-coap.md))。サービスにもできる ([13](../exp/13-ip-over-lora.md#預かり役も常設する))。
 
 ### 遠くへ4ビットだけ (`beacon`)
 `send` は同じ値を送り続け、`listen` は受信率と、値が確定したかを1画面に出す。ドングルを抜いても、挿し直せば続ける。`send` のサービスは `lora-beacon.service` で、`lora0` の上で動く (`e220 loraping --beacon 9` と同じ)。`lora0` を止めずに聞くのは `e220 loraping --listen`。手順は [exp/15](../exp/15-one-way-beacon.md)。
 
 ### IPを運ぶ (`net`)
-`net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--raw` を付けると、IP以外のパケットをほかのプログラムがシリアルポートのように使える。`--l2` を付けると、IPを通さないpingに自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/13-ip-over-lora.md)、設計は [docs/stack.md](../docs/stack.md)。
+`net` は、IPv4を電波で運ぶネットワークインターフェースを作る。`--l2` を付けると、IPを通さないpingと速度測定に自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/13-ip-over-lora.md)、設計は [docs/stack.md](../docs/stack.md)。
 
 ライブラリの `coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリと `e220 home` が使う。[exp/14](../exp/14-coap.md)。
 

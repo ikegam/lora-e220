@@ -1,4 +1,4 @@
-# The side of the range test that stays in place, on top of lora0.
+# Keeps text messages for others and logs what comes in, on top of lora0.
 # A message can be sent with:  echo こんにちは > $XDG_RUNTIME_DIR/lora-home/say
 [Unit]
 Description=Keeps messages over LoRa
@@ -13,7 +13,7 @@ EnvironmentFile=%h/.config/lora0.conf
 RuntimeDirectory=lora-home
 ExecStartPre=/usr/bin/mkfifo -m 600 %t/lora-home/say
 # Opened for reading and writing, the pipe has no end.
-ExecStart=/bin/sh -c 'exec %h/.local/bin/e220 home %t/lora0-raw --address ${ADDRESS} --pong off --logs %h/work/lora-e220/logs <>%t/lora-home/say'
+ExecStart=/bin/sh -c 'exec %h/.local/bin/e220 home --address ${ADDRESS} --l2 %t/lora0.l2 --logs %h/work/lora-e220/logs <>%t/lora-home/say'
 Restart=always
 RestartSec=5
 

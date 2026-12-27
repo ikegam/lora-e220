@@ -69,20 +69,18 @@ unix_ms,event,from,seq,rssi_home_dbm,home_count
 | `event` | 意味 |
 |---|---|
 | `ping` | 自分あてのpingを受けた |
-| `pong` | 返事をドングルに渡した |
-| `other` | 正しいパケットだが、自分あてのpingではない |
-| `data` | それ以外のデータ、または壊れたパケット |
 | `text` / `text_again` | メッセージを初めて受けた / 同じものをもう一度受けた |
-| `text_sent` | メッセージをドングルに渡した。再送のたびに1行 |
-| `text_wait` | 返事がないので預かった。相手が聞こえたら送る (CoAPのとき) |
-| `busy` | 混雑のため、モデムが返事やメッセージの送信をやめた |
-| `text_ok` / `text_lost` | 送ったメッセージが届いた / 再送しても届かなかった |
+| `text_sent` | メッセージを送った。再送のたびに1行 |
+| `text_wait` | 返事がないので預かった。相手が聞こえたら送る |
+| `text_ok` / `text_lost` | 送ったメッセージが届いた / 相手に断られた |
 | `bench` | 速度測定に答えた。1回につき、終わったときに1行。`seq` は受けたLBEとLBSの数、`rssi_home_dbm` はその中央値 |
-| `start` / `stop` / `connect` / `disconnect` | 開始、終了、ドングルの接続、切断 |
+| `start` / `stop` / `connect` / `disconnect` | 開始、終了、`lora0` につながった、`lora0` が止まった |
 
-メッセージの本文はこのCSVには書かず、`logs/messages-YYYYMMDD.tsv` (unix_ms、向き `in`/`out`/`lost`、相手、RSSI、本文) に残す。`text_sent` と `text_lost` の `from` は家のアドレス (CoAPのときは相手)。CoAPで受けたものにはRSSIがない。
+古い記録には、`pong` (返事を渡した)、`other` (自分あてでない)、`data` (ほかのデータ)、`busy` (混雑でやめた) もある。
 
-CoAPを使うときは、ほかに2つのファイルを置く。どちらも本文が入るので公開しない。`logs/outbox.tsv` は預かっているメッセージ (番号、宛先、書いた時刻、本文)、`logs/inbox.tsv` は重複を見分けるための受信ずみの記録 (送信元、番号、連番、本文)。Tab5のmicroSDにも `outbox.txt` と `seen.txt` がある。
+メッセージの本文はこのCSVには書かず、`logs/messages-YYYYMMDD.tsv` (unix_ms、向き `in`/`out`/`lost`、相手、RSSI、本文) に残す。`text_sent` と `text_lost` の `from` は相手。CoAPで受けたものにはRSSIがない。
+
+ほかに2つのファイルを置く。どちらも本文が入るので公開しない。`logs/outbox.tsv` は預かっているメッセージ (番号、宛先、書いた時刻、本文)、`logs/inbox.tsv` は重複を見分けるための受信ずみの記録 (送信元、番号、連番、本文)。Tab5のmicroSDにも `outbox.txt` と `seen.txt` がある。
 
 `e220 listen` は `logs/listen-YYYYMMDD.csv` に書く。列は `unix_ms,port,kind,from,to,seq,rssi_dbm`。`kind` は `ping`、`pong`、`text`、`text_ack`。正しい電文だけで、本文は書かない。
 

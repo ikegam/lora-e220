@@ -1,4 +1,4 @@
-# Rubyの電文 (lib/lora_packet.rb、lib/strict_frame.rb) と、Rustの e220 home が話せること。擬似端末を使い、電波は出ない
+# Rubyの電文 (lib/lora_packet.rb、lib/strict_frame.rb) と、Rustの e220 ping と send が話せること。擬似端末を使い、電波は出ない
 require 'pty'
 require_relative 'helper'
 require_relative '../lib/strict_frame'
@@ -15,38 +15,37 @@ target = ENV['CARGO_TARGET_DIR'] || File.join(crate, 'target')
       master.binmode
       port = File.join(dir, 'port')
       File.symlink(slave.path, port) # 残ったとき、ほかの端末に再利用された /dev/pts/N を開かせない
-      keys_in, keys = IO.pipe
-      out = File.join(dir, 'out.txt')
-      pid = spawn(File.join(target, 'debug/e220'), 'home', port, '--address', '1', '--logs', dir,
-                  '--strict', strict ? 'on' : 'off', in: keys_in, out:, err: out)
       give = lambda do |packet|
-        master.write(strict ? StrictDecoder.frame(1, packet.encode, -80) : packet.encode + E220.bytes(0xB0))
+        master.write(strict ? StrictDecoder.frame(4, packet.encode, -80) : packet.encode + E220.bytes(0xB0))
       end
       receive = lambda do
-        loop do
-          ok master.wait_readable(5), '返事がない'
-          bytes = master.readpartial(200).b
-          next if bytes == E220.unhex('ffffc1a005') # 混雑で送信をやめたかの問い合わせ
-          same "\x00\x03\x00".b, bytes[0, 3]
-          break bytes[3..]
-        end
+        ok master.wait_readable(5), '何も送ってこない'
+        bytes = master.readpartial(200).b
+        same "\x00\x01\x00".b, bytes[0, 3]
+        bytes[3..]
       end
-      wait_for { File.read(out).include?('接続しました') }
-      give[LoraPacket.new(kind: :ping, from: 3, to: 1, seq: 5, unix: 0)]
-      pong = LoraPacket.decode(receive[])
-      same [:pong, 1, 3, 5, -80, 1], [pong.kind, pong.from, pong.to, pong.seq, pong.home_rssi, pong.home_count]
-      sleep 0.6
-      give[LoraText.new(from: 3, to: 1, seq: 8, text: '公園')]
-      ack = LoraPacket.decode(receive[])
-      same [:text_ack, 8, -80], [ack.kind, ack.seq, ack.home_rssi]
-      keys.puts 'おかえり'
-      text = LoraText.decode(receive[])
-      same [1, 3, 'おかえり'], [text.from, text.to, text.text]
-      give[LoraPacket.new(kind: :text_ack, from: 3, to: 1, seq: text.seq, unix: 0)]
-      wait_for { File.read(out).include?('届きました') }
-    ensure
-      Process.kill('TERM', pid)
-      Process.wait(pid)
+      run = lambda do |*args, &answer|
+        out = File.join(dir, 'out.txt')
+        pid = spawn(File.join(target, 'debug/e220'), args[0], port, *args[1..], '--from', '4', '--to', '1',
+                    '--strict', strict ? 'on' : 'off', out:, err: out)
+        answer.call
+        wait_for { Process.wait(pid, Process::WNOHANG) }
+        ok $?.success?, File.read(out)
+        File.read(out)
+      ensure
+        Process.kill('KILL', pid) if pid && $?&.pid != pid
+      end
+      shown = run.call('ping', '--count', '1') do
+        ping = LoraPacket.decode(receive[])
+        same [:ping, 4, 1, 1], [ping.kind, ping.from, ping.to, ping.seq]
+        give[LoraPacket.new(kind: :pong, from: 1, to: 4, seq: 1, unix: 0, home_rssi: -70, home_count: 1)]
+      end
+      ok shown.include?('here -80 dBm, there -70 dBm'), shown
+      run.call('send', '--text', '公園') do
+        text = LoraText.decode(receive[])
+        same [4, 1, '公園'], [text.from, text.to, text.text]
+        give[LoraPacket.new(kind: :text_ack, from: 1, to: 4, seq: text.seq, unix: 0)]
+      end
     end
   end
 end

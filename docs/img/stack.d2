@@ -19,18 +19,16 @@ net: "L2  e220 net" {
   class: l2
   label.near: bottom-left
   ip: "IPを運ぶ\n分割、組み立て、選別"
-  ext: "L2の機能\npingに答える\npingを送る\nビーコンを送る"
-  raw: "生の口\nほかの電文をそのまま渡す"
+  ext: "L2の機能\npingに答える\npingを送る\nビーコンを送る\n速度測定に答える"
   order: "送る順番と、送れたかの確認"
   ip -> order
   ext -> order
-  raw -> order
 }
 modem: "L1  E220モデム\nLoRa SF9/125kHz、空き確認、番号で選別" {class: l1}
 apps.ping <-> tun
 apps.coap <-> tun
 apps.home <-> tun: CoAP
-apps.home <-> net.raw: "lora0-raw"
+apps.home <-> net.ext: "lora0.l2"
 tun <-> net.ip
 loraping <-> net.ext: "lora0.l2"
 net.order <-> modem: "USB"

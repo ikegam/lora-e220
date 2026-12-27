@@ -121,7 +121,7 @@ const COAP: u16 = 5683;
 /// Form 0 to 3 is UDP; bit 0: the source port follows, bit 1: the destination
 /// port follows, otherwise it is 5683. Form 4 has the protocol instead of ports.
 pub fn shorten(packet: &[u8], from: u8, max: usize) -> Option<Vec<u8>> {
-    let p = Ip::parse(packet)?;
+    let p = Ip::parse(packet).filter(|_| is_direct(packet, from))?;
     // As Linux makes them: no options, no type of service, 64 hops.
     if p.header.len() != 20 || p.header[1] != 0 || p.header[8] != 64 || checksum(&[p.header]) != 0 {
         return None;
@@ -169,6 +169,13 @@ pub fn lengthen(b: &[u8], net: [u8; 3], me: u8) -> Option<(u8, Vec<u8>)> {
     let (source, destination) = (port(form & 1 != 0)?, port(form & 2 != 0)?);
     (form < 4).then_some(())?;
     Some((from, udp_packet((ip(from), source), (ip(me), destination), rest)?))
+}
+
+/// Whether `packet` goes from station `from` to another one of the same network,
+/// and not to or from something behind them. Only then the addresses can be
+/// left out, and an answer of the station is one of the destination.
+pub fn is_direct(packet: &[u8], from: u8) -> bool {
+    Ip::parse(packet).is_some_and(|p| p.source[..3] == p.destination[..3] && p.source[3] == from)
 }
 
 /// Whether `packet` asks for an answer to a ping; false for the answer. None
@@ -471,6 +478,10 @@ mod tests {
         }
         let tcp = build(TCP, A, B, &[7; 32]).unwrap();
         assert_eq!(lengthen(&shorten(&tcp, 1, 197).unwrap(), [10, 220, 0], 3), Some((1, tcp.clone())));
+        // Forwarded from or to another network.
+        for (source, destination) in [([192, 168, 5, 1], B), (A, [192, 168, 5, 3]), ([10, 220, 0, 9], B)] {
+            assert_eq!(shorten(&udp_packet((source, 1), (destination, 5683), b"x").unwrap(), 1, 197), None);
+        }
         // Too long, or with something that would get lost.
         assert_eq!(shorten(&tcp, 1, 38), None);
         for (at, value) in [(1, 0x10), (8, 1)] {

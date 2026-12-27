@@ -33,8 +33,8 @@ fn is_pty(file: &File) -> io::Result<bool> {
 impl SerialPort {
     /// Opens a port, raw 8N1, and drops what it had received. Nobody else can
     /// open it from then on. Someone who already has it open keeps it, and
-    /// would take away part of the data. A pseudo terminal, such as
-    /// `lora0-raw`, is only kept from other programs that use this driver.
+    /// would take away part of the data. A pseudo terminal, such
+    /// as in a test, is only kept from other programs that use this driver.
     pub fn open(path: impl AsRef<Path>, baud: Baud) -> io::Result<Self> {
         let file =
             OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(path)?;

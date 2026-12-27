@@ -39,10 +39,6 @@ impl Bench {
         Self { me, test: None, replaced: None }
     }
 
-    pub fn is_active(&self) -> bool {
-        self.test.is_some()
-    }
-
     pub fn peer(&self) -> Option<u8> {
         self.test.as_ref().map(|t| t.peer)
     }
@@ -143,7 +139,7 @@ mod tests {
         let mut b = Bench::new(1);
         let level = Some(-80);
         assert!(!b.receive(b"HELLO", level, 0, None) && !b.receive(b"LBE", level, 0, None));
-        assert!(b.receive(&lbe(0, 1), level, 0, None) && !b.is_active());
+        assert!(b.receive(&lbe(0, 1), level, 0, None) && !b.peer().is_some());
         assert!(b.receive(&lbe(0, 3), level, 0, None));
         assert_eq!(b.next(), Some((3, &lbe(0, 3)[..])));
         b.sent(1600);
@@ -154,7 +150,7 @@ mod tests {
         b.sent(8600);
         assert_eq!(b.finished(20_599), None);
         assert_eq!(b.finished(20_600), Some(Run { from: 3, received: 2, sent: 2, rssi: Some(-80) }));
-        assert!(b.finished(99_000).is_none() && !b.is_active());
+        assert!(b.finished(99_000).is_none() && !b.peer().is_some());
     }
 
     #[test]

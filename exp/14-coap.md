@@ -43,7 +43,7 @@ Tab5に打つ代わりに、起動直後に3通を送る試験用のアプリを
 ## ファイアウォール
 ufwが動いているPCは、頼んでいないUDPを捨てる。このため**今の設定では、Tab5からのCoAPは家のプログラムに届かない**。Tab5は、pingには返事があるのにCoAPには返事がないとわかると、従来のTEXTで送る。上の1つ目の試験はこの経路で、つながってから約12秒で届いた。Tab5からCoAPで届いた試験は、ファイアウォールのない隔離した環境で行った。
 
-TEXTには書いた時刻が入らない。CoAPで受けるには、PCで1度だけ次を実行する (sudoが要る)。
+TEXTには書いた時刻が入らない。受けるのは `e220 net` で、`e220 home` が動いている間だけ確認を返す。CoAPで受けるには、PCで1度だけ次を実行する (sudoが要る)。
 ```sh
 sudo ufw allow in on lora0 to any port 5683 proto udp
 ```
@@ -54,9 +54,9 @@ sudo ufw allow in on lora0 to any port 5683 proto udp
 e220 coap get tab5-lora.local/status
 e220 coap post tab5-lora.local/msg "こんにちは"
 ```
-預けておきたい文字は `e220 home` で打つ ([常設](13-ip-over-lora.md#返事役も常設する)もできる)。
+預けておきたい文字は `e220 home` で打つ ([常設](13-ip-over-lora.md#預かり役も常設する)もできる)。
 ```sh
-e220 home $XDG_RUNTIME_DIR/lora0-raw --address 1
+e220 home --address 1
 ```
 打った文字は `logs/outbox.tsv` に残り、Tab5のpingが聞こえたら送られる。`e220 home` を止めても消えない (64通まで)。Tab5で打った文字はmicroSDの `outbox.txt` に残る (32通まで。カードがなければ電源を切るまで)。
 

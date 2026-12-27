@@ -8,9 +8,12 @@
 //! ping TO COUNT EVERY_MS      pong N MS HERE THERE | lost N | busy N  (dBm, 0: unknown)
 //! beacon VALUE EVERY_MS SEQ   sent SEQ UNIX_MS, or busy, refused, unknown
 //! listen                      heard UNIX_MS RSSI HEX | damaged UNIX_MS HEX | noise UNIX_MS DBM
+//! watch                       ping FROM SEQ RSSI COUNT | text FROM SEQ RSSI HEX |
+//!                             bench FROM RECEIVED SENT RSSI
 //! ```
 //!
-//! While someone listens, this station sends nothing at all: it would be deaf
+//! Text packets are confirmed only while someone watches, who gets them. While
+//! someone listens, this station sends nothing at all: it would be deaf
 //! meanwhile.
 
 use std::collections::VecDeque;
@@ -20,9 +23,10 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 
 use e220::beacon::{Beacon, MAX};
-use e220::protocol::{Kind, Packet};
+use e220::protocol::{Kind, Packet, Text};
 use e220::{Frame, BROADCAST};
 
+use super::bench::Run;
 use crate::beacon::interval;
 use crate::logs::unix_ms;
 use crate::{hex, level, random, unix, Result};
@@ -58,6 +62,7 @@ enum Job {
     /// `sending`: since this Unix time, until the modem tells the result.
     Beacon { value: u8, every: u64, seq: u16, next: u64, sending: Option<u64> },
     Listen,
+    Watch,
 }
 
 struct Client {
@@ -122,6 +127,7 @@ fn parse(line: &str, now: u64) -> Option<Job> {
             Some(Job::Beacon { value: value as u8, every: every as u64, seq: short(seq)?, next: now, sending: None })
         }
         ("listen", []) => Some(Job::Listen),
+        ("watch", []) => Some(Job::Watch),
         _ => None,
     }
 }
@@ -205,6 +211,32 @@ impl L2 {
         }
     }
 
+    /// Whether anyone is there to be told.
+    fn tell_watchers(&mut self, line: &str) -> bool {
+        let mut told = false;
+        for c in self.clients.iter_mut().filter(|c| matches!(c.job, Some(Job::Watch))) {
+            c.tell(line.into());
+            told |= !c.gone;
+        }
+        told
+    }
+
+    /// A text packet. Repeats are confirmed, too: the first answer got lost.
+    pub fn text(&mut self, t: &Text, rssi: Option<i16>, now: u64) {
+        let line = format!("text {} {} {} {}", t.from, t.seq, rssi.unwrap_or(0), hex(t.text.as_bytes()).replace(' ', ""));
+        if t.to == self.me && self.tell_watchers(&line) {
+            let (from, to) = (self.me, t.from);
+            let ack = Packet { kind: Kind::Ack, from, to, seq: t.seq, unix: 0, home_rssi: rssi, home_count: 0 };
+            self.pongs.push_back((now, ack));
+        }
+    }
+
+    /// A throughput test is over.
+    pub fn bench(&mut self, r: &Run) {
+        println!("throughput test from {}: {} received, {} sent, {}", r.from, r.received, r.sent, level(r.rssi));
+        self.tell_watchers(&format!("bench {} {} {} {}", r.from, r.received, r.sent, r.rssi.unwrap_or(0)));
+    }
+
     pub fn wants_noise(&self, now: u64) -> bool {
         self.listening() && now >= self.ask_at
     }
@@ -230,6 +262,7 @@ impl L2 {
                 let home_count = if p.home_count == SHORT_KNOWN { SHORT_KNOWN } else { self.count };
                 let pong = Packet { kind: Kind::Pong, from, to, home_rssi: rssi, home_count, ..*p };
                 self.pongs.push_back((now, pong));
+                self.tell_watchers(&format!("ping {} {} {} {}", p.from, p.seq, rssi.unwrap_or(0), self.count));
             }
             Kind::Pong => {
                 for c in &mut self.clients {
@@ -299,7 +332,7 @@ impl L2 {
                 *next = now + interval(*every);
                 *sending = Some(unix_ms());
             }
-            Some(Job::Listen) | None => {}
+            Some(Job::Listen | Job::Watch) | None => {}
         }
     }
 
@@ -479,6 +512,26 @@ mod tests {
         drop(client);
         l2.serve(0);
         assert!(!l2.listening());
+    }
+
+    #[test]
+    fn tells_who_watches() {
+        let (mut l2, path) = l2("watch");
+        let text = Text { from: 3, to: 2, seq: 7, text: "あ".into() };
+        l2.text(&text, Some(-60), 0);
+        assert!(l2.urgent(0).is_none(), "nobody would get it");
+        let mut client = ask(&path, "watch");
+        l2.serve(0);
+        l2.received(&Packet::ping(3, 2, 6, 0), Some(-50), 0);
+        l2.received(&Packet::ping(3, 1, 9, 0), Some(-50), 0);
+        l2.sent(Item::Pong, 0);
+        l2.text(&Text { to: 1, ..text.clone() }, None, 0);
+        l2.text(&text, Some(-60), 0);
+        l2.bench(&Run { from: 3, received: 2, sent: 1, rssi: None });
+        let ack = Packet::decode(&l2.urgent(0).unwrap().2).unwrap();
+        assert_eq!((ack.kind, ack.from, ack.to, ack.seq, ack.home_rssi), (Kind::Ack, 2, 3, 7, Some(-60)));
+        let want = ["ping 3 6 -50 1", "text 3 7 -60 e38182", "bench 3 2 1 0"];
+        assert_eq!(want, [(); 3].map(|_| line(&mut client)));
     }
 
     #[test]

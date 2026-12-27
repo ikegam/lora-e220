@@ -6,11 +6,16 @@ use std::os::unix::net::UnixStream;
 
 use crate::{beacon, level, Args, Result};
 
-pub fn run(args: &mut Args) -> Result<()> {
-    let socket = match args.text("l2") {
+/// Where `net` takes requests.
+pub fn socket(args: &mut Args) -> Result<String> {
+    Ok(match args.text("l2") {
         Some(path) => path,
         None => format!("{}/lora0.l2", std::env::var("XDG_RUNTIME_DIR").map_err(|_| "XDG_RUNTIME_DIR is not set")?),
-    };
+    })
+}
+
+pub fn run(args: &mut Args) -> Result<()> {
+    let socket = socket(args)?;
     if let Some(value) = args.options.remove("beacon") {
         if !args.ports.is_empty() {
             return Err("--beacon goes to everyone, without a number".into());

@@ -7,8 +7,8 @@ use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use e220::coap::{Answer, Exchange, Post};
+use e220::protocol::TEXT_MAX;
 
-use super::chat::{meets_ping, split};
 use crate::logs::{field, Local};
 
 /// Messages kept.
@@ -22,6 +22,37 @@ const GAP: u64 = 1300;
 const JITTER: u64 = 600;
 /// Seconds between writing and arriving from which on the time is shown.
 const LATE: u32 = 60;
+
+/// Started this long after a ping, a message is over before the next one, 5 s
+/// later (SF9).
+const SLOT: u64 = 2800;
+/// No ping for this long: no need to wait for one.
+const SILENT: u64 = 6000;
+
+/// Whether what is sent now would meet the next ping.
+fn meets_ping(last_ping: Option<u64>, now: u64) -> bool {
+    last_ping.is_some_and(|t| (SLOT..=SILENT).contains(&now.saturating_sub(t)))
+}
+
+/// A line in pieces that fit into a message, without control characters.
+fn split(line: &str) -> Vec<String> {
+    let mut parts: Vec<String> = Vec::new();
+    for c in clean(line).trim().chars() {
+        match parts.last_mut() {
+            Some(p) if p.len() + c.len_utf8() <= TEXT_MAX => p.push(c),
+            _ => parts.push(c.into()),
+        }
+    }
+    parts
+}
+
+/// Texts come from anyone: no control characters, which could upset the
+/// terminal, and none that turn the writing direction.
+pub fn clean(s: &str) -> String {
+    let bad =
+        |c: char| c.is_control() || matches!(c, '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    s.replace(bad, " ")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Letter {
@@ -261,6 +292,12 @@ mod tests {
 
     fn reply(request: &[u8], kind: u8, code: u8) -> Vec<u8> {
         vec![kind, code, request[2], request[3]]
+    }
+
+    #[test]
+    fn long_lines_are_cut_between_characters() {
+        assert!(split("  \n").is_empty());
+        assert_eq!(split(&format!("{}\x1b[2J\u{202e}?\n", "あ".repeat(41))), ["あ".repeat(40), "あ [2J ?".into()]);
     }
 
     #[test]

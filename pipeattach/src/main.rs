@@ -22,6 +22,9 @@ use std::time::{Duration, Instant};
 const BAUD: c_int = 115_200;
 /// tncattach's MTU_MAX.
 const BUFFER: usize = 1522;
+/// Longer than the pauses inside one packet from the radio, shorter than any
+/// packet takes on the air.
+const TAIL: Duration = Duration::from_millis(50);
 /// Flags and ethertype, which tncattach also sends over the air.
 const PI: usize = 4;
 
@@ -83,6 +86,7 @@ fn run() -> io::Result<()> {
 
     let mut buffer = [0u8; BUFFER];
     let mut quiet_until = Instant::now();
+    let mut written = Instant::now();
     loop {
         let quiet = quiet_until.saturating_duration_since(Instant::now());
         let entry = |fd| libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
@@ -101,7 +105,8 @@ fn run() -> io::Result<()> {
                 packet.resize(prefix.len() + len as usize, 0);
                 framed.read_exact(&mut packet[prefix.len()..])?;
                 port_out.write_all(&packet)?;
-                quiet_until = Instant::now() + Duration::from_millis(wait);
+                written = Instant::now();
+                quiet_until = written + Duration::from_millis(wait);
             }
         }
         if fds[1].revents != 0 {
@@ -109,7 +114,11 @@ fn run() -> io::Result<()> {
             if n == 0 {
                 return Err(io::Error::other("the radio is gone"));
             }
-            quiet_until = Instant::now();
+            // An answer, whose last bytes may still be on their way. What comes right
+            // after a write is the end of an earlier packet instead.
+            if wait > 0 && written.elapsed() > TAIL {
+                quiet_until = Instant::now() + TAIL;
+            }
             // Whole frames go to the interface from inside KISS.c.
             buffer[..n as usize].iter().for_each(|b| unsafe { kiss_serial_read(*b) });
         }

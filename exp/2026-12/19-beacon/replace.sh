@@ -10,8 +10,10 @@ install -Dm755 "$1" ~/.local/bin/pipeattach
 install -Dm644 "$2/systemd/pipeattach@.service" "$U/pipeattach@.service"
 mkdir -p ~/.config/pipeattach "$U/pipeattach@lora0.service.d"
 printf 'PORT=%s\nOPTIONS=--modem e220\n' "$PORT" > ~/.config/pipeattach/lora0.conf
-# Starts and stops with the dongle, as lora0.service did.
-cp "$U/lora0.service.d/port.conf" "$U/pipeattach@lora0.service.d/port.conf"
+# Starts with the login; without the dongle it tries again every 5 s. (Started
+# by the dongle's device unit, it stayed off after a reboot.)
+printf '[Install]\nWantedBy=default.target\n' > "$U/pipeattach@lora0.service.d/start.conf"
+rm -f "$U/pipeattach@lora0.service.d/port.conf"
 install -m644 "$HERE"/ip-beacon.service "$U/"
 systemctl --user daemon-reload
 for u in lora-beacon2 lora-beacon lora-home lora-names; do systemctl --user stop $u 2>/dev/null || true; done

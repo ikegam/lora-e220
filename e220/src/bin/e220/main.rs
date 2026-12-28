@@ -406,7 +406,7 @@ fn send_checked(mut radio: Radio, now: impl Fn() -> u64 + Copy, to: u16, payload
     Err("the channel stayed busy".into())
 }
 
-/// Sends as docs/protocol.md says: up to 4 times, 3.5 s for the confirmation.
+/// Sends as spec/protocol.md says: up to 4 times, 3.5 s for the confirmation.
 fn message(port: &str, args: &mut Args, text: String) -> Result<()> {
     let (from, to) = (args.needed("from")?, args.needed("to")?);
     if !(1..=TEXT_MAX).contains(&text.len()) {

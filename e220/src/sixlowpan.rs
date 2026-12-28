@@ -166,6 +166,16 @@ pub fn unreachable(packet: &[u8], closed: bool) -> Option<Vec<u8>> {
     build_summed(ICMP, p.destination, p.source, data, 2)
 }
 
+/// Tells the sender of `packet` that only [`MTU`] bytes get through, if it is
+/// longer than that: TCP then sends less at a time.
+pub fn too_big(packet: &[u8]) -> Option<Vec<u8>> {
+    let p = Ipv6::parse(packet).filter(|p| packet.len() > MTU && p.source[0] != 0xFF)?;
+    let mut data = alloc::vec![2, 0, 0, 0];
+    data.extend((MTU as u32).to_be_bytes());
+    data.extend(packet.iter().take(MTU - HEADER - 8));
+    build_summed(ICMP, p.destination, p.source, data, 2)
+}
+
 /// Linux numbers its flows, for routers that share traffic between links. Here
 /// that would only cost 3 bytes, and the sender may leave it out.
 pub fn clear_flow_label(packet: &mut [u8]) {
@@ -789,5 +799,20 @@ mod tests {
         assert_eq!((a.source, a.destination, a.data[0], a.sum()), (link_local(3), link_local(2), 129, 0));
         all[15] = 2;
         assert!(!is_ping_to_all(&ping(all)));
+    }
+
+    #[test]
+    fn tells_what_is_too_big() {
+        let packet = |n| {
+            let mut p = build(TCP, address(2), address(1), &[]).unwrap();
+            p.extend(vec![0; n]);
+            p[4..6].copy_from_slice(&(n as u16).to_be_bytes());
+            p
+        };
+        assert_eq!(too_big(&packet(MTU - HEADER)), None);
+        let answer = too_big(&packet(MTU - HEADER + 1)).unwrap();
+        let p = Ipv6::parse(&answer).unwrap();
+        assert_eq!((p.source, p.destination, p.protocol, p.sum()), (address(1), address(2), ICMP, 0));
+        assert_eq!((p.data[0], &p.data[4..8], answer.len()), (2, &1280u32.to_be_bytes()[..], MTU));
     }
 }

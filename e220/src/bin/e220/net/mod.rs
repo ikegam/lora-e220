@@ -33,6 +33,13 @@ const BENCH_MS: u64 = 4000;
 const BENCH_MARGIN_MS: u64 = 150;
 /// Asking the modem for its status can cost a packet, so not while IP is used.
 const IP_IDLE_MS: u64 = 10_000;
+/// Of the four who take turns: pings for clients, our own, beacons, IP.
+const IP_TURN: u8 = 3;
+
+/// Whether a station can have this number, and isn't us.
+fn is_other(from: u8, me: u8) -> bool {
+    !matches!(from, 0 | 255) && from != me
+}
 
 /// Carries IP packets between a network interface and the radio, until stopped.
 pub fn run(port: &str, args: &mut Args) -> Result<()> {
@@ -70,6 +77,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
     let mut six = sixlowpan::Assembler::default();
     // `send_at` is for IP and beacons only: the other answers can't wait.
     let (mut send_at, mut bench_at, mut busy_until, mut ip_idle_at) = (0, 0, 0, 0);
+    // Whether the packet in `pieces` is partly out, and who sent last.
+    let (mut begun, mut last_turn) = (false, IP_TURN);
     // Whom we pinged, and the `send_at` that waits for the answer.
     let mut ping_wait = None::<(u8, u64)>;
     // Who sent the last ping, for a test that doesn't say who asks.
@@ -150,6 +159,10 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 Piece::Other => {
                     let quiet = if p.data.starts_with(b"LB") { BENCH_MS } else { ANSWER_MS };
                     let packet = Packet::decode(&p.data).filter(|_| p.data.len() == LEN);
+                    if packet.is_some_and(|p| p.from == me) {
+                        println!("another station has our number, {me}");
+                    }
+                    let packet = packet.filter(|p| is_other(p.from, me));
                     let answered = packet.as_ref().is_some_and(|a| {
                         a.kind == Kind::Pong && a.to == me && ping_wait == Some((a.from, send_at))
                     });
@@ -176,7 +189,7 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                             _ => {}
                         }
                     }
-                    if let (Some(l2), Some(text)) = (&mut l2, Text::decode(&p.data)) {
+                    if let (Some(l2), Some(text)) = (&mut l2, Text::decode(&p.data).filter(|t| is_other(t.from, me))) {
                         l2.text(&text, p.rssi, t);
                     }
                     if bench.receive(&p.data, p.rssi, t, last_ping) {
@@ -206,17 +219,34 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 }
             }
             shaper.tick(t);
+            if l2.listening() {
+                shaper.silence();
+                pieces.clear();
+                begun = false;
+            }
             let probe = || {
-                let (to, seq) = shaper.ping().filter(|_| pieces.is_empty() && t >= send_at)?;
+                let (to, seq) = shaper.ping()?;
                 let address = if to == EVERYONE { BROADCAST } else { to as u16 };
                 Some((Item::Probe(to), address, l2.ping(to, seq)))
             };
-            let next = l2.urgent(t).or_else(probe).or_else(|| l2.beacon(t).filter(|_| pieces.is_empty()));
+            // Whoever had the last turn is the last to get the next one, so that
+            // nobody waits for ever. A packet that has begun goes on first.
+            let mut next = l2.answer(t);
+            for turn in (1..=4).map(|i| (last_turn + i) % 4).filter(|_| !begun && t >= send_at) {
+                if next.is_some() || turn == IP_TURN && !pieces.is_empty() {
+                    break;
+                }
+                next = match turn {
+                    0 => l2.client_ping(t),
+                    1 => probe(),
+                    2 => l2.beacon(t),
+                    _ => None,
+                };
+            }
             if let Some((item, address, data)) = next {
                 let target = Target::Address { address, channel: config.channel };
                 let result = match item {
                     Item::Pong | Item::Ping(_) | Item::Probe(_) => modem.send(t, target, &data),
-                    Item::Beacon(_) if t < send_at => Err(Error::Busy { until_ms: send_at }),
                     Item::Beacon(_) if silent || config.strict.is_none() => modem.send(t, target, &data),
                     // Nobody will answer, so only the modem can tell.
                     Item::Beacon(_) => modem.send_checked(t, target, &data, MayLosePacket),
@@ -224,6 +254,12 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                 match result {
                     Ok(us) => {
                         l2.sent(item, t);
+                        last_turn = match item {
+                            Item::Pong => last_turn,
+                            Item::Ping(_) => 0,
+                            Item::Probe(_) => 1,
+                            Item::Beacon(_) => 2,
+                        };
                         if let Item::Probe(to) = item {
                             shaper.ping_sent(to, t);
                         }
@@ -304,6 +340,14 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                         }
                         continue;
                     }
+                    if let Some(answer) = sixlowpan::too_big(packet) {
+                        // Only TCP can do something about it.
+                        let tcp = packet[6] == sixlowpan::TCP;
+                        if let Some(answer) = if tcp { Some(answer) } else { ip::unreachable(packet, true) } {
+                            tun.write(&answer)?;
+                        }
+                        continue;
+                    }
                     if repeats.check(t, packet) {
                         continue;
                     }
@@ -353,7 +397,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
                     }
                     ip_idle_at = t + IP_IDLE_MS;
                     pieces.pop_front();
-                    if pieces.is_empty() {
+                    (begun, last_turn) = (!pieces.is_empty(), IP_TURN);
+                    if !begun {
                         send_at = t + us as u64 / 1000 + turn + random() as u64 % 200;
                     }
                     continue;
@@ -366,7 +411,8 @@ pub fn run(port: &str, args: &mut Args) -> Result<()> {
         // While something comes in, short enough to notice the pause after it.
         let receiving = if t < busy_until { 20 } else { 1000 };
         let probe = shaper.wake().map(|w| if shaper.ping().is_some() { w.max(send_at) } else { w });
-        let wake = l2.as_ref().and_then(L2::wake).into_iter().chain(probe).min();
+        let due = l2.as_ref().and_then(L2::next_due).map(|w| w.max(send_at));
+        let wake = l2.as_ref().and_then(L2::wake).into_iter().chain(probe).chain(due).min();
         let wake = wake.map_or(u64::MAX, |w| w.max(l2_at));
         let receiving = receiving.min(wake.saturating_sub(t).max(1) as u32);
         let mut fds = fds.clone();

@@ -1,4 +1,4 @@
-//! The files that `home` and `listen` write. docs/log-format.md describes them.
+//! The files that `home` and `listen` write. spec/log-format.md describes them.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};

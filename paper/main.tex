@@ -172,10 +172,9 @@ IPv4パケットは，1つの無線パケットに190バイトまで載せ，3�
 \subsection{送信の制御}\label{sec:send}
 \code{e220 net}の内部を図\ref{fig:inside}に示す．IP，pingへの応答，ビーコンは同じモデムを使うため，送信待ちのものから次の順に選ぶ．
 \begin{enumerate}
-\item 受けたpingへの応答と，利用者が要求したping．相手や利用者が待っているので先に送る．応答は1.5秒以内に送れなければ捨てる．
+\item 受けたpingへの応答．相手が待っているので先に送る．1.5秒以内に送れなければ捨てる．
 \item 速度測定への応答．
-\item ビーコン．待っている相手がいないので，ほかのやり取りが一段落してから送る．
-\item IPパケット．分割したものの間に，ビーコンを挟まない．
+\item 利用者が要求したping，\code{e220 net}自身のping，ビーコン，IPパケット．順番に1つずつ送り，どれかが送り続けてもほかを止めない．分割したIPパケットの間には，これらを挟まない．
 \end{enumerate}
 
 \fig{inside}{fig:inside}{\code{e220 net}の内部．左の列が送信，右の列が受信の処理}{Inside \code{e220 net}. The left column is for transmission, the right one for reception.}

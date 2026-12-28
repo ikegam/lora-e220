@@ -4,7 +4,7 @@ LoRaモデム E220-900T22S(JP) (ファームウェア ver2.0) のRustドライ�
 
 - `no_std` + `alloc`。通信、待ち時間、時計は呼ぶ側が渡す
 - 設定の読み書き、送受信、Strict Mode、送信時間の計算
-- [距離試験とメッセージの電文](../docs/protocol.md) (`e220::protocol`)
+- [距離試験とメッセージの電文](../spec/protocol.md) (`e220::protocol`)
 - Linuxのシリアルポートとコマンド `e220` (フィーチャー `linux`、既定で有効。依存は`libc`だけ)
 
 通常モードの送受信は実機で使っている ([13](../exp/2026-12/13-ip-over-lora.md)、[14](../exp/2026-12/14-coap.md))。**`config` での書き込みは、実機ではまだ試していない。** 確認したのは、擬似端末につないだ偽のモデムとのやり取りまで。
@@ -44,7 +44,7 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 全部の項目は、引数なしの `e220` で出る。
 
 - 同じポートを使えるプログラムは1つ。先に使っているものがあれば、`busy` と出て止まる
-- `lora0` が動いているPCでは、ポートを使うコマンド (`listen`、`send`、`ping`、`status` など) は使えない。代わりに `e220 loraping` を使うか、`systemctl --user stop lora0` で止める ([設計](../docs/stack.md))
+- `lora0` が動いているPCでは、ポートを使うコマンド (`listen`、`send`、`ping`、`status` など) は使えない。代わりに `e220 loraping` を使うか、`systemctl --user stop lora0` で止める ([設計](../spec/stack.md))
 - 通常モードではモデムの設定を読めない。既定 (115200bps、SF9/125kHz、CH0、Strict Mode) と違うなら、`--baud --sf --bw --channel --packet --strict --carrier` などで伝える
 
 ### 設定 (`config`)
@@ -57,13 +57,13 @@ e220 coap post tab5-lora.local/msg "こんにちは"
 - `scan` は、挿したドングルの設定を順に表示し、`--save` のフォルダに保存する。通常モードのドングルにも問い合わせてしまい、意味のない短い電波が出ることがあるので、先にスイッチを2つともOFFにする
 
 ### 文字の預かり役 (`home`)
-`lora0` の上で動く。文字を受け、打った文字をCoAPで送り、届かなければ預かる。受けたpingと一緒に[記録](../docs/log-format.md)する。pingと速度測定に答えるのは `net` ([14](../exp/2026-12/14-coap.md))。サービスにもできる ([13](../exp/2026-12/13-ip-over-lora.md#預かり役も常設する))。
+`lora0` の上で動く。文字を受け、打った文字をCoAPで送り、届かなければ預かる。受けたpingと一緒に[記録](../spec/log-format.md)する。pingと速度測定に答えるのは `net` ([14](../exp/2026-12/14-coap.md))。サービスにもできる ([13](../exp/2026-12/13-ip-over-lora.md#預かり役も常設する))。
 
 ### 遠くへ4ビットだけ (`beacon`)
 `send` は同じ値を送り続け、`listen` は受信率と、値が確定したかを1画面に出す。ドングルを抜いても、挿し直せば続ける。`send` のサービスは `lora-beacon.service` で、`lora0` の上で動く (`e220 loraping --beacon 9` と同じ)。`lora0` を止めずに聞くのは `e220 loraping --listen`。手順は [exp/15](../exp/2026-12/15-one-way-beacon.md)。
 
 ### IPを運ぶ (`net`)
-`net` は、IPv4とIPv6 (6LoWPANで圧縮) を電波で運ぶネットワークインターフェースを作る。`--l2` を付けると、IPを通さないpingと速度測定に自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/2026-12/13-ip-over-lora.md)、設計は [docs/stack.md](../docs/stack.md)。
+`net` は、IPv4とIPv6 (6LoWPANで圧縮) を電波で運ぶネットワークインターフェースを作る。`--l2` を付けると、IPを通さないpingと速度測定に自分で答え、`e220 loraping` の頼みでpingやビーコンを送る。使い方は [exp/13](../exp/2026-12/13-ip-over-lora.md)、設計は [spec/stack.md](../spec/stack.md)。
 
 ライブラリの `coap` は、文字メッセージをCoAPで送るための部品 (送り直し、重複の判定、預かり)。Tab5のアプリと `e220 home` が使う。[exp/14](../exp/2026-12/14-coap.md)。
 
@@ -137,3 +137,6 @@ cargo clippy --all-targets
 
 ## ライセンス
 [MIT](LICENSE)
+
+## 意地悪な試験
+`make -C e220 edge` (約1分、ドングルもrootも不要) は、偽のモデムと相手を使って `e220 net` をいじめる。壊れたパケット、送りすぎ、接続しすぎ、返事をしないモデム、送信中の引き抜きなど。中身は [`edge/attacks.py`](edge/attacks.py)。

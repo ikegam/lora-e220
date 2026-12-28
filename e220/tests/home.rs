@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::net::UdpSocket;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::sleep;
@@ -85,7 +86,16 @@ impl Home {
 
     fn start(&mut self) {
         let out = File::options().create(true).append(true).open(self.dir.join("out.txt")).unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_e220"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_e220"));
+        // Tests in the background have Ctrl-C ignored, and `e220` keeps to that.
+        // SAFETY: only a call that is allowed after fork.
+        unsafe {
+            command.pre_exec(|| {
+                libc::signal(libc::SIGINT, libc::SIG_DFL);
+                Ok(())
+            })
+        };
+        let mut child = command
             .args(["home", "--address", "1", "--l2"])
             .arg(self.dir.join("l2"))
             .arg("--logs")

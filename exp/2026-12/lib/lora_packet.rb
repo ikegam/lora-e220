@@ -1,4 +1,4 @@
-# 距離試験の ping / pong と、文字メッセージのパケット。形式は docs/protocol.md。
+# 距離試験の ping / pong と、文字メッセージのパケット。形式は spec/protocol.md。
 require_relative 'e220'
 
 LoraPacket = Struct.new(:kind, :from, :to, :seq, :unix, :home_rssi, :home_count, keyword_init: true) do

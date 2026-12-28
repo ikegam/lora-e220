@@ -2,11 +2,11 @@
 
 - 趣旨: 届くかどうかの限界か、それより遠い約6kmで、1日中くり返せば4ビットだけでも届くかを知る
 - 状態: **準備完了、測定は12/28** (2026-12-26に机の上で予行演習済み。その後、`lora0` のL2の機能を使う形に変えた)
-- 条件: 2番 (session) が送り、1番 (lager) が受ける。SF9/125kHz、CH0、13dBm、Strict Mode。ふだんの設定のままで、DIPはON・ON
+- 条件: 2番 (session) が送り、移動中は3番 (Tab5) が鞄の中で、会社では1番 (lager) と3番が受ける。SF9/125kHz、CH0、13dBm、Strict Mode。ふだんの設定のままで、DIPはON・ON
 - **成功の条件: 60分以内に4ビットを受け取る**
 
 ## 方法
-- 送る側は、6バイトの短い電波を平均2秒おきに出し続ける。中身は4ビットの値、連番、CRC ([形式](../../docs/protocol.md#ビーコン))
+- 送る側は、6バイトの短い電波を平均2秒おきに出し続ける。中身は4ビットの値、連番、CRC ([形式](../../spec/protocol.md#ビーコン))
 - 1回の電波は計算で255ms。4〜6バイトなら同じ長さで、多くはプリアンブルなので、これより縮めても得はほとんどない
 - 間隔は±10%の範囲で毎回ずらす。5秒おきのTab5のpingなどと、ぶつかり続けないようにするため
 - 混んでいてモデムが送らなかったら、0.2〜1秒待って同じ番号で送り直す
@@ -24,27 +24,46 @@
 | 3000回に1回 | 0.6 | 45% | 12% |
 
 ## 当日の手順
-送る側も受ける側も、`lora0` を動かしたまま、そのL2の機能を使う ([設計](../../docs/stack.md))。家のPCには入れてある。**会社のPC (lager) は、出かける前に新しい版にする:**
+電波を出すのは**家の2番だけ**。3番 (Tab5) と1番 (lager) は聞くだけで、互いに邪魔をしない。
+
+| 場所 | 2番 session | 3番 Tab5 | 1番 lager |
+|---|---|---|---|
+| 家を出る前 | 窓際に置いて送り始める | 聞き始める | 新しい版にして、聞こえるか試す |
+| 移動中 | 送り続ける | 鞄の上部で聞き続ける | ドングルを外し、眠らせて鞄の底へ |
+| 会社 | 送り続ける | そのまま聞き続ける | 窓際で聞く |
+
+### 1. 家を出る前
+**家のPC (session):** ドングルを窓際に挿す。電源につなぎ、ログインしたままにする (画面のロックはよい。ログアウトすると止まる)。
+```sh
+systemctl --user start lora-beacon                          # 動いていれば何も起きない
+systemctl --user is-active lora0 lora-beacon                # 両方 active
+systemd-inhibit --list | grep lora-beacon                   # 1行出れば、ふたを閉じても眠らない
+```
+ドングルを抜いても、挿し直せば続ける。**再起動したりログインし直したりすると、`lora0` だけが動く**ので、`lora-beacon` を始め直す。送る値は `~/.config/lora-beacon.conf` の `VALUE` (0〜15)。
+
+**会社のPC (lager):** ドングルを挿し、画面の前の端末で打つ (ssh越しだと、nmcliが断られる)。
 ```sh
 cd ~/work/lora-e220
 git pull
-e220/install.sh          # そのPCの画面の前の端末で (ssh越しだと、nmcliが断られる)
-e220 loraping 2          # 家のPCが答えれば、準備完了
+e220/install.sh
+e220 loraping --listen      # ビーコンが2秒おきに出たら、Ctrl-C
 ```
-`~/.config/lora0.conf` の `PORT` が前のUSBの口のままなら、先に `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` に直す。
+`~/.config/lora0.conf` の `PORT` が前のUSBの口のままなら、先に `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0` に直す。終わったらドングルを抜き、ふだんどおり眠らせる。
 
-### 1. 家のPC (session)、出かける前
-電源につなぎ、ログインしたままにする (画面のロックはよい。ログアウトすると止まる)。ドングルは挿したまま。
-```sh
-echo VALUE=$((RANDOM % 16)) > ~/.config/lora-beacon.conf   # 0〜15。見なければ、答えを知らずに試せる
-systemctl --user start lora-beacon
-systemd-inhibit --list | grep lora-beacon                   # 1行出れば、ふたを閉じても眠らない
-journalctl --user -fu lora-beacon                           # 「送信」が増えるのを見て、Ctrl-C
-```
-ビーコンは `lora0` の上で動き、pingや文字も同時に使える。ほかの通信の間は待つので、**測定中はこのPCからほかの電波を出さない**ほうが、間隔がそろう。ドングルを抜いても、挿し直せば続ける。**再起動したりログインし直したりすると、`lora0` だけが動く**ので、`systemctl --user start lora-beacon` からやり直す。
+**Tab5:** 3番のドングルを挿し、microSDを入れ、十分に充電しておく。
+1. 起動して最初の「測定」の画面で「ビーコン」を押す。家の中なら、数秒で回数が増え始める
+2. 赤い帯や「SDなし」が出ていないことを見る
+3. 鞄の上部に入れる。アンテナは縦にし、lagerや金属からなるべく離す
 
-### 2. 会社のPC (lager)
-ドングルを1つ挿して、このフォルダで動かす。インターネットは要らない。
+聞いている間、Tab5は何も送らない。1分触らないと画面が消え、受信は続く。暗いときに触ると明かりがつくだけで、止めるには「聞くのをやめる」を4秒以内に2回押す。電源が落ちても、入れ直せば自動で聞き始める (microSDがあるとき)。
+
+位置も残すなら、スマホのGPXアプリで記録しておく。ビーコンの連番から家の送信時刻が分かるので、Tab5の時計がずれていても突き合わせられる。
+
+### 2. 移動中
+何もしなくてよい。画面を見るなら、触って明かりをつける。鞄の中は体やPCに囲まれるので、手に持って歩いた前日の結果 ([16](16-phone-walk.md)) より届きにくいとみられる。
+
+### 3. 会社
+Tab5は聞いたままで、窓際に出す。lagerは、ドングルを1つ挿してこのフォルダで動かす。インターネットは要らない。
 ```sh
 cd ~/work/lora-e220
 systemd-inhibit --what=sleep:idle:handle-lid-switch \
@@ -57,7 +76,8 @@ systemd-inhibit --what=sleep:idle:handle-lid-switch \
 - 2つ挿すなら、`lora0` を通さない: `systemctl --user disable --now lora-home lora0` のあと、`e220 beacon listen /dev/ttyUSB0 /dev/ttyUSB1` のようにポートを並べる (戻すときは `enable --now`)。同じ電波は1回と数える
 - Ctrl-Cで終わり、まとめが出る。記録は `logs/beacon-listen-日付.tsv` にその場で書かれるので、途中でPCが止まっても残る。画面の数は、起動し直すと0に戻る
 
-### 3. 終わったら
+### 4. 終わったら
+Tab5は「聞くのをやめる」を2回押す。PCにUSB-Cでつなぎ、`make -C mym5stack records OUT=../logs/tab5` で記録を取り出す (カードは抜かなくてよい)。lagerの `logs/beacon-listen-*.tsv` も持ち帰る。
 ```sh
 # 会社のPCは、Ctrl-Cだけでよい
 systemctl --user stop lora-beacon                                    # 家のPC

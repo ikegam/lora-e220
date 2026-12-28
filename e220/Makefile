@@ -7,7 +7,11 @@ check:
 install:
 	./install.sh
 
+# Attacks a running `net` with a made-up modem and stations. About a minute.
+edge: all
+	edge/run.sh
+
 clean maintainer-clean:
 	cargo clean
 
-.PHONY: all check install clean maintainer-clean
+.PHONY: all check edge install clean maintainer-clean

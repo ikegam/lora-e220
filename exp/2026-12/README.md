@@ -26,7 +26,7 @@ E220-900T22S(JP) のUSBドングル4台で、00〜18を行った。機材と設�
 
 ## このフォルダの中
 - `measure/`: 測定に使ったRubyのスクリプト。このフォルダで `ruby measure/link_test.rb` のように実行する。`lib/` はその共通部分
-- `map.rb`: 歩いた記録を地図にする ([記録の形式](../../docs/log-format.md))
+- `map.rb`: 歩いた記録を地図にする ([記録の形式](../../spec/log-format.md))
 - `test/`: 上のプログラムのテスト。ドングルは要らない (`make check`)
 - `photos/`: 基板の写真。`backup/`: 4台の元の設定
 - 位置の入る記録と地図は、リポジトリの一番上の `logs/` と `maps/` に置き、gitには入れない

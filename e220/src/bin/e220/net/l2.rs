@@ -40,7 +40,10 @@ pub const WAIT_MS: u64 = 3000;
 const ASK_MS: u64 = 60_000;
 /// Right after a beacon none can be lost, so then more often.
 const ASK_AFTER_BEACON_MS: u64 = 10_000;
+/// All that a client may say.
 const REQUEST_MAX: usize = 100;
+/// More at a time are turned away: each takes a file and a look per round.
+const MAX_CLIENTS: usize = 32;
 
 /// Something to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,18 +84,19 @@ impl Client {
         loop {
             match self.stream.read(&mut buf) {
                 Ok(0) => self.gone = true,
-                Ok(n) if self.job.is_none() => {
+                Ok(n) => {
                     self.request.extend(&buf[..n]);
-                    if let Some(end) = self.request.iter().position(|&b| b == b'\n') {
+                    let end = self.request.iter().position(|&b| b == b'\n');
+                    if let Some(end) = end.filter(|_| self.job.is_none()) {
                         let line = String::from_utf8_lossy(&self.request[..end]).into_owned();
                         self.job = parse(&line, now);
                     }
-                    if self.job.is_none() && (self.request.contains(&b'\n') || self.request.len() > REQUEST_MAX) {
+                    // One who goes on talking would keep us from the radio.
+                    if self.job.is_none() && end.is_some() || self.request.len() > REQUEST_MAX {
                         self.tell("error bad request".into());
                         self.gone = true;
                     }
                 }
-                Ok(_) => {}
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return,
                 Err(_) => self.gone = true,
@@ -169,7 +173,12 @@ impl L2 {
         while let Some(Ok((stream, _))) = self.socket.as_ref().map(|s| s.0.accept()) {
             if stream.set_nonblocking(true).is_ok() {
                 self.last_id += 1;
-                self.clients.push(Client { id: self.last_id, stream, request: vec![], job: None, gone: false });
+                let mut c = Client { id: self.last_id, stream, request: vec![], job: None, gone: false };
+                if self.clients.len() < MAX_CLIENTS {
+                    self.clients.push(c);
+                } else {
+                    c.tell("error too many connections".into());
+                }
             }
         }
         self.clients.iter_mut().for_each(|c| c.read(now));
@@ -284,31 +293,36 @@ impl L2 {
         }
     }
 
-    /// The next answer or ping, with the address it goes to.
-    pub fn urgent(&self, now: u64) -> Option<(Item, u16, Vec<u8>)> {
-        if let Some((_, p)) = self.pongs.front().filter(|p| now >= p.0) {
-            return Some((Item::Pong, p.to as u16, Packet { unix: unix(), ..*p }.encode().to_vec()));
-        }
-        self.clients.iter().find_map(|c| match &c.job {
+    /// The next answer, with the address it goes to. These can't wait.
+    pub fn answer(&self, now: u64) -> Option<(Item, u16, Vec<u8>)> {
+        let (_, p) = self.pongs.front().filter(|p| now >= p.0)?;
+        Some((Item::Pong, p.to as u16, Packet { unix: unix(), ..*p }.encode().to_vec()))
+    }
+
+    /// The next ping for a client: the one that is late the longest.
+    pub fn client_ping(&self, now: u64) -> Option<(Item, u16, Vec<u8>)> {
+        let due = self.clients.iter().filter_map(|c| match &c.job {
             Some(Job::Ping { to, count, first, done, next, waiting: None, .. }) if done < count && now >= *next => {
-                Some((Item::Ping(c.id), *to as u16, self.ping(*to, first.wrapping_add(*done))))
+                Some((*next, c.id, *to, first.wrapping_add(*done)))
             }
             _ => None,
-        })
+        });
+        let (_, id, to, seq) = due.min()?;
+        Some((Item::Ping(id), to as u16, self.ping(to, seq)))
     }
 
     pub fn ping(&self, to: u8, seq: u16) -> Vec<u8> {
         Packet { home_count: SIX_KNOWN, ..Packet::ping(self.me, to, seq, unix()) }.encode().to_vec()
     }
 
-    /// The next beacon. Nobody waits for it, so it can let others finish.
+    /// The next beacon.
     pub fn beacon(&self, now: u64) -> Option<(Item, u16, Vec<u8>)> {
-        self.clients.iter().find_map(|c| match c.job {
-            Some(Job::Beacon { value, seq, next, sending: None, .. }) if now >= next => {
-                Some((Item::Beacon(c.id), BROADCAST, Beacon { value, seq }.encode().to_vec()))
-            }
+        let due = self.clients.iter().filter_map(|c| match c.job {
+            Some(Job::Beacon { value, seq, next, sending: None, .. }) if now >= next => Some((next, c.id, value, seq)),
             _ => None,
-        })
+        });
+        let (_, id, value, seq) = due.min()?;
+        Some((Item::Beacon(id), BROADCAST, Beacon { value, seq }.encode().to_vec()))
     }
 
     fn client(&mut self, id: u32) -> Option<&mut Client> {
@@ -380,12 +394,20 @@ impl L2 {
         let pong = self.pongs.front().map(|p| p.0);
         let of = |c: &Client| match &c.job {
             Some(Job::Ping { waiting: Some(at), .. }) => Some(at + WAIT_MS),
-            Some(Job::Ping { count, done, next, .. }) if done < count => Some(*next),
-            Some(Job::Beacon { next, sending: None, .. }) => Some(*next),
             _ => None,
         };
         let noise = self.listening().then_some(self.ask_at);
         self.clients.iter().filter_map(of).chain(noise).chain(pong).min()
+    }
+
+    /// When a ping or a beacon is due, which have to wait for their turn.
+    pub fn next_due(&self) -> Option<u64> {
+        let of = |c: &Client| match &c.job {
+            Some(Job::Ping { count, done, next, waiting: None, .. }) if done < count => Some(*next),
+            Some(Job::Beacon { next, sending: None, .. }) => Some(*next),
+            _ => None,
+        };
+        self.clients.iter().filter_map(of).min()
     }
 }
 
@@ -424,17 +446,17 @@ mod tests {
     fn answers_by_itself() {
         let mut l2 = L2::new(2, None).unwrap();
         l2.received(&Packet::ping(3, 1, 7, 0), Some(-50), 0);
-        assert!(l2.urgent(0).is_none(), "not for us");
+        assert!(l2.answer(0).is_none(), "not for us");
         l2.received(&Packet::ping(3, 2, 7, 0), Some(-50), 0);
-        let (item, to, data) = l2.urgent(0).unwrap();
+        let (item, to, data) = l2.answer(0).unwrap();
         let p = Packet::decode(&data).unwrap();
         assert_eq!((item, to), (Item::Pong, 3));
         assert_eq!((p.kind, p.from, p.to, p.seq, p.home_rssi, p.home_count), (Kind::Pong, 2, 3, 7, Some(-50), 1));
         l2.sent(item, 10);
-        assert!(l2.urgent(10).is_none());
+        assert!(l2.answer(10).is_none());
         l2.received(&Packet::ping(3, 2, 8, 0), None, 20);
         l2.serve(20 + ANSWER_AGE_MS);
-        assert!(l2.urgent(2000).is_none(), "too late");
+        assert!(l2.answer(2000).is_none(), "too late");
     }
 
     #[test]
@@ -442,7 +464,7 @@ mod tests {
         let (mut l2, path) = l2("ping");
         let mut client = ask(&path, "ping 1 3 5000");
         l2.serve(100);
-        let (item, to, data) = l2.urgent(100).unwrap();
+        let (item, to, data) = l2.client_ping(100).unwrap();
         let ping = Packet::decode(&data).unwrap();
         assert_eq!((to, ping.kind, ping.from, ping.to), (1, Kind::Ping, 2, 1));
         l2.sent(item, 100);
@@ -453,10 +475,10 @@ mod tests {
         l2.received(&pong, Some(-55), 900);
         assert_eq!(line(&mut client), "pong 1 700 -55 -60");
 
-        assert!(l2.urgent(5099).is_none());
+        assert!(l2.client_ping(5099).is_none());
         for (n, busy) in [(2, true), (3, false)] {
             let t = 5100 * n;
-            let (item, _, _) = l2.urgent(t).unwrap();
+            let (item, _, _) = l2.client_ping(t).unwrap();
             l2.sent(item, t);
             assert_eq!(l2.unanswered(t + WAIT_MS - 1), None);
             let id = l2.unanswered(t + WAIT_MS).unwrap();
@@ -464,7 +486,7 @@ mod tests {
             l2.no_answer(id, busy);
             assert_eq!(line(&mut client), format!("{} {n}", if busy { "busy" } else { "lost" }));
         }
-        assert!(l2.urgent(100_000).is_none() && l2.wake().is_none(), "all sent");
+        assert!(l2.client_ping(100_000).is_none() && l2.wake().is_none() && l2.next_due().is_none(), "all sent");
         drop(client);
         l2.serve(100_000);
         assert!(l2.clients.is_empty());
@@ -478,7 +500,7 @@ mod tests {
         let mut client = ask(&path, "beacon 9 2000 65535");
         l2.serve(0);
         for (event, seq) in [("busy", 65535), ("sent", 65535), ("unknown", 0), ("sent", 1)] {
-            let t = l2.wake().unwrap();
+            let t = l2.next_due().unwrap();
             let (item, to, data) = l2.beacon(t).unwrap();
             assert_eq!((to, Beacon::decode(&data)), (BROADCAST, Some(Beacon { value: 9, seq })));
             l2.sent(item, t);
@@ -499,7 +521,7 @@ mod tests {
         let mut client = ask(&path, "listen");
         l2.received(&Packet::ping(3, 2, 7, 0), Some(-50), 0);
         l2.serve(0);
-        assert!(l2.urgent(0).is_none() && l2.beacon(0).is_none());
+        assert!(l2.answer(0).is_none() && l2.client_ping(0).is_none() && l2.beacon(0).is_none());
         assert!(line(&mut beacon).starts_with("error someone listens"));
         assert!(l2.wants_noise(0));
         l2.noise_asked(0);
@@ -520,7 +542,7 @@ mod tests {
         let (mut l2, path) = l2("watch");
         let text = Text { from: 3, to: 2, seq: 7, text: "あ".into() };
         l2.text(&text, Some(-60), 0);
-        assert!(l2.urgent(0).is_none(), "nobody would get it");
+        assert!(l2.answer(0).is_none(), "nobody would get it");
         let mut client = ask(&path, "watch");
         l2.serve(0);
         l2.received(&Packet::ping(3, 2, 6, 0), Some(-50), 0);
@@ -529,7 +551,7 @@ mod tests {
         l2.text(&Text { to: 1, ..text.clone() }, None, 0);
         l2.text(&text, Some(-60), 0);
         l2.bench(&Run { from: 3, received: 2, sent: 1, rssi: None });
-        let ack = Packet::decode(&l2.urgent(0).unwrap().2).unwrap();
+        let ack = Packet::decode(&l2.answer(0).unwrap().2).unwrap();
         assert_eq!((ack.kind, ack.from, ack.to, ack.seq, ack.home_rssi), (Kind::Ack, 2, 3, 7, Some(-60)));
         let want = ["ping 3 6 -50 1", "text 3 7 -60 e38182", "bench 3 2 1 0"];
         assert_eq!(want, [(); 3].map(|_| line(&mut client)));
@@ -544,5 +566,37 @@ mod tests {
             assert_eq!(line(&mut client), "error bad request", "{text}");
             assert!(l2.clients.is_empty());
         }
+    }
+
+    #[test]
+    fn those_who_ask_too_much() {
+        let (mut l2, path) = l2("much");
+        let mut talks = UnixStream::connect(&path).unwrap();
+        talks.write_all(b"watch\n").unwrap();
+        l2.serve(0);
+        assert_eq!(l2.clients.len(), 1);
+        talks.write_all(&[b'x'; 5000]).unwrap();
+        l2.serve(0);
+        assert_eq!(l2.clients.len(), 0);
+
+        let mut all: Vec<_> = (0..=MAX_CLIENTS).map(|_| ask(&path, "watch")).collect();
+        l2.serve(0);
+        assert_eq!(l2.clients.len(), MAX_CLIENTS);
+        assert_eq!(line(all.last_mut().unwrap()), "error too many connections");
+    }
+
+    #[test]
+    fn the_longest_wait_goes_first() {
+        let (mut l2, path) = l2("order");
+        let _one = ask(&path, "ping 1 9 1000");
+        l2.serve(0);
+        let _three = ask(&path, "ping 3 9 1000");
+        l2.serve(10);
+        let (item, to, _) = l2.client_ping(20).unwrap();
+        assert_eq!(to, 1);
+        l2.sent(item, 20);
+        let Item::Ping(id) = item else { panic!() };
+        l2.no_answer(id, false);
+        assert_eq!(l2.client_ping(5000).unwrap().1, 3);
     }
 }

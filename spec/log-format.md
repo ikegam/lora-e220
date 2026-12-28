@@ -61,6 +61,24 @@ unix_ms,time_synced,result,size,sent,ok,bps_one_way,bps_total,rssi_tab5_dbm,rtt_
 | `rssi_tab5_dbm`, `rtt_ms` | 戻ったパケットの強さと往復時間の中央値。なければ空 |
 | `elapsed_ms` | bpsの計算に使った時間 |
 
+### ビーコンを聞いた記録
+「ビーコン」の画面で聞いている間は、別のファイル `beacon-NNNN.csv` に書く。番号は `lora-NNNN.csv` と同じで、電源を入れ直すと次の番号になる。`map.rb` は読まない。
+```
+unix_ms,time_synced,event,seq,value,rssi_dbm,detail
+1767225600000,1,start,,,,
+1767225602000,1,beacon,32899,9,-138,
+1767225660000,1,alive,,,,1
+```
+| `event` | 意味 |
+|---|---|
+| `start` / `stop` | 聞き始めた / やめた。電源が切れたときや再起動では `stop` がなく、次のファイルが `start` で始まる |
+| `connect` / `disconnect` | ドングルが使えるようになった / 外れた |
+| `beacon` | ビーコンを受けた |
+| `other` | ほかの電波。`detail` は16進 |
+| `alive` | ドングルがつながったまま聞いている。1分ごとで、`detail` は受けたビーコンの数。**この行がある時間だけを、聞いていた時間とみなす** |
+
+`time_synced` が `0` でも、`seq` を家の `beacon-send-*.tsv` と突き合わせれば、送った時刻が分かる。
+
 ## 家側 (`e220 home` が `logs/home-YYYYMMDD.csv` に書く)
 ```
 unix_ms,event,from,seq,rssi_home_dbm,home_count

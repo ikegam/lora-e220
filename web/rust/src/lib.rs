@@ -509,7 +509,7 @@ mod tests {
 
     #[test]
     fn shows_what_arrives() {
-        // From docs/protocol.md
+        // From spec/protocol.md
         let ping = delivered(&hex("4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0"));
         let text = delivered(&hex("4c 52 13 03 01 ab cd 06 e5 85 ac e5 9c 92 4e 6a"));
         let mut s = Session::new();
@@ -533,7 +533,7 @@ mod tests {
     #[test]
     fn beacon() {
         let mut s = Session::new();
-        // From docs/protocol.md
+        // From spec/protocol.md
         s.arrived(&delivered(&hex("56 96 12 34 0f 3d")));
         let beacon = Beacon { value: 9, seq: 0x1234 };
         assert_eq!(s.poll(0), Some(Shown::Beacon { beacon, rssi: Some(-57) }));
@@ -555,7 +555,7 @@ mod tests {
     fn ping_and_answer() {
         let mut s = Session::new();
         assert!(s.ping(0, 3, 1, 1, 0));
-        // To address 1 on channel 0; the packets are from docs/protocol.md
+        // To address 1 on channel 0; the packets are from spec/protocol.md
         let ping = hex("00 01 00 4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0");
         assert_eq!(s.to_send(), Some(ping));
         assert!(!s.ping(100, 3, 1, 2, 0), "the first is still on the air");

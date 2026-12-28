@@ -243,11 +243,7 @@ impl<T: Transport, F: Framer> Modem<T, F> {
         }
         self.receive(now_ms)?;
         self.end_after_pause(now_ms);
-        let limit = match self.config.strict {
-            Some(s) => REPLY_MS + s.carrier_sense_ms() as u64 * 4 / 3,
-            None => REPLY_MS,
-        };
-        if self.question.as_ref().is_some_and(|q| now_ms >= q.asked + limit) {
+        if self.question.as_ref().is_some_and(|q| now_ms >= q.asked + self.reply_limit()) {
             self.give_up_question();
         }
         if let Some(status) = self.to_clear.take() {
@@ -261,6 +257,11 @@ impl<T: Transport, F: Framer> Modem<T, F> {
             self.ask(now_ms, &READ_STATUS, 5, None)?;
         }
         Ok(self.events.pop_front())
+    }
+
+    /// How long an answer may take.
+    fn reply_limit(&self) -> u64 {
+        REPLY_MS + self.config.strict.map_or(0, |s| s.carrier_sense_ms() as u64 * 4 / 3)
     }
 
     /// Takes in everything that has arrived.
@@ -434,8 +435,9 @@ impl<T: Transport, F: Framer> Modem<T, F> {
     }
 
     fn check_free(&self, now: u64) -> Result<(), Error<T::Error>> {
-        // Two writes in a row would also reach the modem as one.
-        let mut until_ms = self.free_at.max(self.question.as_ref().map_or(0, |q| q.asked + REPLY_MS));
+        // Two writes in a row would also reach the modem as one. And asking again
+        // before the time is up, it would never be up.
+        let mut until_ms = self.free_at.max(self.question.as_ref().map_or(0, |q| q.asked + self.reply_limit()));
         if self.to_clear.is_some() {
             until_ms = until_ms.max(now + REPLY_MS);
         }
@@ -782,5 +784,18 @@ mod tests {
         let rate = Rate::new(5, crate::Bandwidth::Khz500).unwrap();
         let mut m = modem(Config { rate, channel: 13, ..Config::new(3) });
         assert_eq!(m.set_mode(0, Mode::WorReceive), Err(Error::WorInUpperBand));
+    }
+
+    /// Whoever asks again and again must hear in the end that there is no
+    /// answer.
+    #[test]
+    fn asking_again_does_not_put_off_the_end() {
+        let mut m = modem(strict());
+        m.ask_status(0, MayLosePacket).unwrap();
+        for t in [20, 300, 432] {
+            assert_eq!(m.poll(t), Ok(None));
+            assert_eq!(m.ask_status(t, MayLosePacket), Err(Error::Busy { until_ms: 433 }));
+        }
+        assert_eq!(m.poll(433), Ok(Some(Event::NoStatus)));
     }
 }

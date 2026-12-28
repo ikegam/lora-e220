@@ -1,4 +1,4 @@
-//! The examples in docs/protocol.md, read from the document itself.
+//! The examples in spec/protocol.md, read from the document itself.
 
 use e220::beacon::Beacon;
 use e220::coap::{Handled, Post, Server};
@@ -7,7 +7,7 @@ use e220::protocol::{Decoder, Kind, Packet, Rx, Text};
 /// Bytes of the example that starts with `name`, which may continue on
 /// further lines, in the code blocks before the section with Ruby code.
 fn example(name: &str) -> Vec<u8> {
-    let doc = include_str!("../../docs/protocol.md");
+    let doc = include_str!("../../spec/protocol.md");
     let mut lines = doc.lines().skip_while(|l| !(l.starts_with(name) && !l.contains('|')));
     let bytes = lines.find_map(|l| {
         let start = l.find("4c 52")?;
@@ -41,7 +41,7 @@ fn examples_match_the_document() {
 
 /// The hex digits after `name` in the CoAP example.
 fn coap_example(name: &str) -> Vec<u8> {
-    let doc = include_str!("../../docs/protocol.md");
+    let doc = include_str!("../../spec/protocol.md");
     let line = doc.lines().skip_while(|l| !l.starts_with("POST (")).find(|l| l.contains(name)).unwrap();
     let start = line.find(name).unwrap() + name.len();
     line[start..].split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect()
@@ -58,7 +58,7 @@ fn coap_examples_match_the_document() {
 
 #[test]
 fn beacon_example_matches_the_document() {
-    let doc = include_str!("../../docs/protocol.md");
+    let doc = include_str!("../../spec/protocol.md");
     let line = doc.lines().find_map(|l| l.strip_prefix("値9、連番 1234 (16進)")).unwrap();
     let bytes: Vec<_> = line.split_whitespace().map(|b| u8::from_str_radix(b, 16).unwrap()).collect();
     assert_eq!(bytes, Beacon { value: 9, seq: 0x1234 }.encode());

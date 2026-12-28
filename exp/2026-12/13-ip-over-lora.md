@@ -115,7 +115,7 @@ rm -r ~/.local/bin/e220 ~/.config/systemd/user/lora0.service{,.d} ~/.config/lora
 ```
 
 ## ほかのプログラムと同時に使う
-`lora0` が動いている間、ドングルは `e220 net` が握っている。pingへの返事、速度測定への返事、`e220 loraping`、ビーコンは `e220 net` の中にあるので、いつでも使える。全体の設計とコマンドは [docs/stack.md](../../docs/stack.md)。
+`lora0` が動いている間、ドングルは `e220 net` が握っている。pingへの返事、速度測定への返事、`e220 loraping`、ビーコンは `e220 net` の中にあるので、いつでも使える。全体の設計とコマンドは [spec/stack.md](../../spec/stack.md)。
 
 - 上の実験をしたときの `home.rb` は、`e220 home` の元になったRuby版
 - `e220 listen` や `measure/` のスクリプトは、`systemctl --user stop lora0` で止めてからドングルで直接使う

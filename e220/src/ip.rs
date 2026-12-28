@@ -222,13 +222,18 @@ pub fn unreachable(packet: &[u8], closed: bool) -> Option<Vec<u8>> {
     if is_ipv6(packet) {
         return sixlowpan::unreachable(packet, closed);
     }
-    let p = Ip::parse(packet)?;
-    if p.protocol == ICMP && is_echo_request(packet) != Some(true) || p.destination[0] >= 224 || p.destination[3] == 255 {
+    // Of a packet cut up by the computer, the first part is enough.
+    let mut whole = packet.to_vec();
+    if whole.get(6..8)?[0] & 0x1F != 0 || whole[7] != 0 {
+        return None;
+    }
+    whole[6] &= 0x40;
+    let p = Ip::parse(&whole)?;
+    if p.protocol == ICMP && p.data.first() != Some(&8) || p.destination[0] >= 224 || p.destination[3] == 255 {
         return None;
     }
     let mut data = alloc::vec![3, if closed { 13 } else { 1 }, 0, 0, 0, 0, 0, 0];
-    data.extend(p.header);
-    data.extend(p.data.iter().take(8));
+    data.extend(packet.iter().take(p.header.len() + 8));
     let sum = checksum(&[&data]);
     data[2..4].copy_from_slice(&sum.to_be_bytes());
     build(ICMP, p.destination, p.source, &data)
@@ -670,5 +675,16 @@ mod tests {
         assert!(is_connect(&syn));
         let mut r = Repeats::new(1000);
         assert_eq!((r.check(0, &syn), r.check(10, &syn)), (false, true));
+    }
+
+    #[test]
+    fn the_first_part_of_a_cut_packet_is_refused() {
+        let mut p = udp_packet(([10, 220, 0, 2], 40000), ([10, 220, 0, 1], 5000), &[7; 40]).unwrap();
+        p[6] = 0x20; // more follow
+        let answer = unreachable(&p, true).unwrap();
+        assert_eq!((answer[20], &answer[28..56]), (3, &p[..28]));
+        p[7] = 5; // a later part
+        assert_eq!(unreachable(&p, true), None);
+        assert_eq!(unreachable(&p[..7], true), None);
     }
 }

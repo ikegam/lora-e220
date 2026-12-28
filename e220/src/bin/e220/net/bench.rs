@@ -1,4 +1,4 @@
-//! The answering side of the throughput test (docs/protocol.md). Times are ms.
+//! The answering side of the throughput test (spec/protocol.md). Times are ms.
 
 use std::collections::VecDeque;
 
@@ -61,6 +61,9 @@ impl Bench {
             [b'L', b'B', b'D', ..] => return true,
             _ => return false,
         };
+        if matches!(from, 0 | 255) {
+            return true;
+        }
         if from == self.me {
             // An echo of our own. Sent back, it would go to and fro for ever.
             return index.is_some();

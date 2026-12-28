@@ -1,5 +1,5 @@
 //! The packets of the range test and text messages, and finding them in the
-//! modem's output. `docs/protocol.md` in the repository describes them in
+//! modem's output. `spec/protocol.md` in the repository describes them in
 //! Japanese.
 //!
 //! The module hands over each radio packet as its payload plus one RSSI
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(crc16(b"123456789"), 0x29B1);
     }
 
-    /// The examples in docs/protocol.md.
+    /// The examples in spec/protocol.md.
     #[test]
     fn documented_bytes() {
         let hex = |p: Packet| p.encode().map(|b| format!("{b:02x}")).join(" ");

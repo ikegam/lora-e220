@@ -8,7 +8,7 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 - 機材、DIPスイッチ、設定、プログラムの使い方: [NOTES.md](NOTES.md)
 - 元の設定のバックアップ: [exp/2026-12/backup/](exp/2026-12/backup/)、基板の写真: [photos/](exp/2026-12/photos/)
 - Rustのドライバ (Linux、Tab5、Webページで共通) とコマンド: [e220/](e220/README.md)
-- `lora0` の設計 (スタックの考え方) とL2コマンド: [docs/stack.md](docs/stack.md)
+- `lora0` の設計 (スタックの考え方) とL2コマンド: [spec/stack.md](spec/stack.md)
 - 論文の原稿 (投稿前): [paper/main.pdf](paper/main.pdf)。`make -C paper` で図から作り直せる
 
 ## スマホで受信する
@@ -24,10 +24,10 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 
 ## これからやること
 - [ ] 混信実験の続き (違うSFで、強さをそろえて比べる)
-- [x] M5Stack Tab5のアプリ (相手の一覧、宛先を選べるメッセージ、距離試験、記録、自動回転、キーボードで文字メッセージ、速度測定ボタン) (USB-Aにドングルを直接挿す。[計画](docs/tab5-driver-plan.md)、コードは [`mym5stack`](https://github.com/ikegam/mym5stack))
+- [x] M5Stack Tab5のアプリ (相手の一覧、宛先を選べるメッセージ、距離試験、記録、自動回転、キーボードで文字メッセージ、速度測定ボタン) (USB-Aにドングルを直接挿す。[計画](spec/tab5-driver-plan.md)、コードは [`mym5stack`](https://github.com/ikegam/mym5stack))
 - [x] 家側の自動応答 `e220 home` と地図作り [`map.rb`](exp/2026-12/map.rb) (位置はスマホのGPSアプリのGPXを時刻で合わせる)
 - [ ] 家からどこまで届くか ([Tab5で往復](exp/2026-12/12-neighborhood-walk.md)と[スマホで一方通行](exp/2026-12/16-phone-walk.md)は、1回ずつ完了。次は家側を屋外の高い所に出す)
-- [x] IPv6 (6LoWPAN) をPC、Tab5、スマホのページで話す ([設計](docs/stack.md#ipv6-6lowpan))
+- [x] IPv6 (6LoWPAN) をPC、Tab5、スマホのページで話す ([設計](spec/stack.md#ipv6-6lowpan))
 - [ ] 6km先への一方通行 ([exp/15](exp/2026-12/15-one-way-beacon.md)、12/28)
 - [ ] 屋外での中継、省電力受信 (WOR)
 

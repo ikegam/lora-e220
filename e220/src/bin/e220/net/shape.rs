@@ -123,6 +123,10 @@ fn options(p: &Coap) -> Vec<(u16, Vec<u8>)> {
     p.options().flat_map(|(&n, values)| values.iter().map(move |v| (n, v.clone()))).collect()
 }
 
+fn path(options: &[(u16, Vec<u8>)]) -> Vec<&[u8]> {
+    options.iter().filter(|o| o.0 == u16::from(CoapOption::UriPath)).map(|o| &o.1[..]).collect()
+}
+
 impl Shaper {
     pub fn new(seq: u16) -> Self {
         Self {
@@ -151,6 +155,7 @@ impl Shaper {
         if let Some(answer) = self.cached(t, to, &packet) {
             return Some(Action::Answer(answer));
         }
+        self.forget(to, &packet);
         let seq = self.seq;
         let peer = self.peer(to);
         let six = ip::is_ipv6(&packet);
@@ -281,6 +286,24 @@ impl Shaper {
         self.keep(t, from, packet);
     }
 
+    /// Someone listens, and nothing may go out: what waits is told so.
+    pub fn silence(&mut self) {
+        let mut waiting = Vec::new();
+        for peer in self.peers.values_mut() {
+            peer.out = Out::No;
+            waiting.append(&mut peer.pings);
+            waiting.append(&mut peer.parked);
+        }
+        self.all.clear();
+        for action in std::mem::take(&mut self.ready) {
+            match action {
+                Action::Answer(_) => self.ready.push_back(action),
+                Action::Send(_, packet) => waiting.push(packet),
+            }
+        }
+        self.ready.extend(waiting.iter().filter_map(|p| unreachable(p, false)).map(Action::Answer));
+    }
+
     /// Gives up what has waited too long.
     pub fn tick(&mut self, t: u64) {
         self.round.take_if(|r| t >= r.1 + EVERYONE_MS);
@@ -340,18 +363,40 @@ impl Shaper {
         self.peers.values().filter_map(of).chain(all).min()
     }
 
+    /// A request other than GET may change what it names: no old answers after.
+    fn forget(&mut self, to: u8, packet: &[u8]) {
+        let four = datagram(packet).filter(|d| d.destination.1 == PORT).map(|d| d.data);
+        let six = || sixlowpan::datagram(packet).filter(|d| d.1 == PORT).map(|d| d.2);
+        let Some(Ok(request)) = four.or_else(six).map(Coap::from_bytes) else { return };
+        let MessageClass::Request(kind) = request.header.code else { return };
+        if kind == RequestType::Get {
+            return;
+        }
+        let options = options(&request);
+        let path = path(&options);
+        self.cache.retain(|c| c.0 .0 != to || self::path(&c.0 .1) != path);
+        self.asked.retain(|a| a.2 .0 != to || self::path(&a.2 .1) != path);
+    }
+
     fn cached(&mut self, t: u64, to: u8, packet: &[u8]) -> Option<Vec<u8>> {
         let d = datagram(packet).filter(|d| d.destination.1 == PORT)?;
         let request = Coap::from_bytes(d.data).ok()?;
         if request.header.code != MessageClass::Request(RequestType::Get)
             || request.header.get_type() != MessageType::Confirmable
+            // The station has to know who wants news.
+            || request.get_option(CoapOption::Observe).is_some()
         {
             return None;
         }
         self.cache.retain(|c| t < c.2);
         let question = (to, options(&request));
-        if let Some((_, answer, _)) = self.cache.iter().find(|c| c.0 == question) {
+        if let Some((_, answer, until)) = self.cache.iter().find(|c| c.0 == question) {
             let mut answer = answer.clone();
+            // It has aged here.
+            let left = ((until - t) / 1000) as u32;
+            let left = left.to_be_bytes().into_iter().skip_while(|&b| b == 0).collect();
+            answer.clear_option(CoapOption::MaxAge);
+            answer.add_option(CoapOption::MaxAge, left);
             answer.header.message_id = request.header.message_id;
             answer.set_token(request.get_token().to_vec());
             return udp_packet(d.destination, d.source, &answer.to_bytes().ok()?);
@@ -512,6 +557,8 @@ mod tests {
         let reply = |a: &Coap| udp_packet((IT, PORT), (ME, 40000), &a.to_bytes().unwrap()).unwrap();
         s.incoming(1000, 1, &reply(&answer));
         answer.header.message_id = 2;
+        // 60 s, of which 59 are over.
+        answer.add_option(CoapOption::MaxAge, vec![1]);
         assert_eq!(s.outgoing(60_000, 1, get(2, "status")), Some(Action::Answer(reply(&answer))));
         assert!(matches!(s.outgoing(60_000, 1, get(3, "other")), Some(Action::Send(..))));
         assert!(matches!(s.outgoing(61_000, 1, get(4, "status")), Some(Action::Send(..))));
@@ -597,5 +644,48 @@ mod tests {
         assert_eq!(s.ping(), Some((EVERYONE, 8)));
         s.pong(&from(1, 7));
         assert_eq!(all(&mut s), [], "too late");
+    }
+
+    #[test]
+    fn no_old_answers_after_a_change() {
+        let mut s = Shaper::new(0);
+        s.pong(&pong(9, SHORT_KNOWN));
+        let ask = |mid, kind, path: &str, observe: bool| {
+            let mut c = Coap::from_bytes(&request(path, None, mid)).unwrap();
+            c.header.code = MessageClass::Request(kind);
+            if observe {
+                c.add_option(CoapOption::Observe, vec![]);
+            }
+            udp_packet((ME, 40000), (IT, PORT), &c.to_bytes().unwrap()).unwrap()
+        };
+        let sent = |a: Option<Action>| matches!(a, Some(Action::Send(..)));
+        let answer = |s: &mut Shaper, mid| {
+            let mut a = Coap::new();
+            a.header.message_id = mid;
+            a.header.set_type(MessageType::Acknowledgement);
+            a.header.code = MessageClass::Response(ResponseType::Content);
+            s.incoming(0, 1, &udp_packet((IT, PORT), (ME, 40000), &a.to_bytes().unwrap()).unwrap());
+        };
+        for (mid, path) in [(1, "led"), (2, "status")] {
+            assert!(sent(s.outgoing(0, 1, ask(mid, RequestType::Get, path, false))));
+            answer(&mut s, mid);
+            assert!(!sent(s.outgoing(0, 1, ask(mid, RequestType::Get, path, false))));
+        }
+        assert!(sent(s.outgoing(0, 1, ask(3, RequestType::Get, "led", true))), "wants news");
+        assert!(sent(s.outgoing(0, 1, ask(4, RequestType::Put, "led", false))));
+        assert!(sent(s.outgoing(0, 1, ask(5, RequestType::Get, "led", false))));
+        assert!(!sent(s.outgoing(0, 1, ask(6, RequestType::Get, "status", false))), "something else");
+    }
+
+    #[test]
+    fn nothing_waits_while_someone_listens() {
+        let mut s = Shaper::new(0);
+        let udp = udp_packet((ME, 40000), (IT, 5000), b"x").unwrap();
+        assert_eq!(s.outgoing(0, 1, udp.clone()), None);
+        s.ping_all(vec![0; 48]);
+        s.silence();
+        assert_eq!(s.ping(), None);
+        assert_eq!(all(&mut s), [Action::Answer(unreachable(&udp, false).unwrap())]);
+        assert_eq!(s.wake(), None);
     }
 }

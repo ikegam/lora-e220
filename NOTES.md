@@ -62,7 +62,7 @@
 
 ### map.rb
 `ruby exp/2026-12/map.rb` のように実行する (Ruby 3.4で確認。Linux用。標準ライブラリと`stty`だけで動き、gemは不要)。引数は各ファイルの先頭に書いてある。
-- `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [docs/log-format.md](docs/log-format.md)
+- `map.rb GPX TAB5_CSV [HOME_CSV] --home 緯度,経度 [--public]` 記録を地図にする。形式は [spec/log-format.md](spec/log-format.md)
 
 ### measure/
 [`exp/2026-12/measure/`](exp/2026-12/measure/) にある。`exp/2026-12/` で `ruby measure/link_test.rb` のように実行する。

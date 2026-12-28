@@ -1,5 +1,5 @@
 //! `home`: keeps text messages for others, sends and takes them over CoAP on
-//! lora0, and logs them and the pings that `net` tells of (docs/log-format.md).
+//! lora0, and logs them and the pings that `net` tells of (spec/log-format.md).
 
 mod mailbox;
 

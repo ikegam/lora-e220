@@ -484,6 +484,16 @@ mod tests {
         assert_eq!(s[1].poll(30_000), Some(Shown::Beacon { from: 3, value: 5, unix: 7, rssi: Some(-57) }));
     }
 
+    /// The page may still have the number of another dongle.
+    #[test]
+    fn a_beacon_with_our_own_number_is_shown() {
+        let mut s = [session(3), session(3)];
+        assert!(s[0].beacon(7));
+        let (shown, sent) = talk(&mut s, &mut 1000);
+        assert_eq!(shown[1], [Shown::Beacon { from: 3, value: 3, unix: 7, rssi: Some(-57) }]);
+        assert_eq!(sent, [1, 0]);
+    }
+
     #[test]
     fn ping_and_answer() {
         let mut s = [session(3), session(1)];

@@ -1,0 +1,21 @@
+# Sends "VALUE TIME" to everyone on lora0, as plain UDP: one every 2 s until
+# noon on 2026-12-29, then one every 8 s. Each takes about 0.5 s on the air.
+[Unit]
+Description=Sends a beacon over lora0
+BindsTo=pipeattach@lora0.service
+After=pipeattach@lora0.service
+StartLimitIntervalSec=0
+
+[Service]
+# VALUE=0..15
+EnvironmentFile=%h/.config/lora-beacon.conf
+# The computer stays awake meanwhile, also with its lid closed.
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle:handle-lid-switch --who=ip-beacon --why="LoRa beacon" \
+  /bin/sh -c 'while :; do \
+    echo "$VALUE $(date +%%s)" | socat -u - UDP-DATAGRAM:10.220.0.255:5009,broadcast; \
+    if [ "$(date +%%Y%%m%%d%%H%%M)" -lt 202612291200 ]; then sleep 2; else sleep 8; fi; done'
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=pipeattach@lora0.service

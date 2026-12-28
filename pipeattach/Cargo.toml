@@ -1,0 +1,12 @@
+[package]
+name = "pipeattach"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Runs tncattach's own KISS and serial code on a TUN interface that the user owns: no root"
+
+[dependencies]
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"

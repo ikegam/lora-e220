@@ -3,13 +3,15 @@ name = "e220-web"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "The e220 driver for browsers: plain WebAssembly, no wasm-bindgen"
+description = "pipeattach for browsers: plain WebAssembly, no wasm-bindgen"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 e220 = { path = "../../e220", default-features = false }
+# After a change there, push it and update `rev`.
+pipeattach = { git = "https://github.com/ikegam/pipeattach", rev = "5847f40b4947040bcd0fd0e9fca8f5f552714bc1" }
 
 [profile.release]
 opt-level = "z"

@@ -1,17 +1,20 @@
-//! The `e220` driver for a web page. The page moves bytes between USB and
-//! [`Session`]; what they mean is decided here and in the driver.
+//! The radio for a web page: pipeattach's library, the same as on the computers
+//! and the Tab5, and above it a small IPv4 (`ip.rs`) instead of a system's.
+//! The page moves bytes between USB and [`Session`].
 //!
 //! The functions exported at the end are the whole interface. Data goes through
 //! one buffer in each direction, so no binding generator is needed.
-use e220::beacon::Beacon;
+mod ip;
+
 use e220::coap::{self, Answer, Exchange, Handled, Post, Server};
-use e220::ip::{Assembler, Piece};
-use e220::protocol::{split_rssi, turn_ms, Decoder, Kind, Packet, Rx, EVERYONE, SIX_KNOWN};
-use e220::sixlowpan::{self, Heard, Host};
-use e220::{Config, Event, MayLosePacket, Modem, Target, Transport, BROADCAST, GAP_MS};
+use e220::protocol::{Kind, Packet};
+use ip::What;
+use pipeattach::{kiss, Event, Interface, Link};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::convert::Infallible;
+
+/// Beacons: UDP "VALUE UNIXTIME" to everyone.
+const BEACON_PORT: u16 = 5009;
 
 /// CH340: vendor requests (request, value, index) for 115200 baud, 8N1, DTR and
 /// RTS on. As in Linux's ch341.c.
@@ -38,38 +41,14 @@ pub fn ch340_setup(baud: u32) -> [(u8, u16, u16); 7] {
     ]
 }
 
-#[derive(Default)]
-struct Usb {
-    arrived: RefCell<VecDeque<u8>>,
-    to_send: RefCell<VecDeque<Vec<u8>>>,
-}
-
-impl Transport for Usb {
-    type Error = Infallible;
-
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Infallible> {
-        let mut arrived = self.arrived.borrow_mut();
-        let n = buf.len().min(arrived.len());
-        for (b, a) in buf.iter_mut().zip(arrived.drain(..n)) {
-            *b = a;
-        }
-        Ok(n)
-    }
-
-    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
-        self.to_send.borrow_mut().push_back(bytes.to_vec());
-        Ok(())
-    }
-
-    fn wait(&mut self, _: u32) {}
-}
-
 /// What the page shows.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Shown {
     Received { text: String, rssi: Option<i16> },
-    Beacon { beacon: Beacon, rssi: Option<i16> },
-    Pong { pong: Packet, rssi: Option<i16> },
+    /// `unix` is when it was sent, by the sender's clock.
+    Beacon { from: u8, value: u8, unix: u32, rssi: Option<i16> },
+    /// The answer to our ping. `there` is how strong the ping was.
+    Pong { from: u8, seq: u16, there: Option<i16>, rssi: Option<i16> },
     Status { noise: i16 },
     NoStatus,
     /// What became of our message to this station.
@@ -84,84 +63,91 @@ pub enum Said {
 }
 
 pub struct Session {
-    modem: Modem<Usb, Decoder>,
-    ip: Assembler,
-    /// Our IPv6. Has number 0 until the page knows better, and is silent then.
-    host: Host,
+    link: Link,
+    decoder: kiss::Decoder,
+    /// The number of our dongle. 0 until the page knows it: nothing is sent then.
+    me: u8,
+    /// Whether the modem was asked if it is there, which comes first.
+    asked: bool,
+    /// Packets that the link doesn't take yet.
+    waiting: VecDeque<Vec<u8>>,
+    to_send: VecDeque<Vec<u8>>,
+    shown: VecDeque<Shown>,
+    /// The last answer to one of our pings: from whom, how strong the ping was
+    /// there, and how strong this came.
+    pong: Option<(u8, Option<i16>, Option<i16>)>,
     server: Server,
     message: Option<(u8, Exchange)>,
-    /// Answers to pings below IP.
-    pongs: VecDeque<(u64, Packet)>,
-    /// Not before: the other side may still be sending.
-    send_at: u64,
 }
 
 impl Session {
-    /// The modem has the settings all our dongles have: see NOTES.md.
-    pub fn new() -> Self {
-        let config = Config::range_test(BROADCAST);
-        let modem = Modem::with_framer(Usb::default(), config, Decoder::new(&config))
-            .expect("our own settings");
-        Self {
-            modem,
-            ip: Assembler::default(),
-            host: Host::new(0, config.max_payload(config.channel)),
+    pub fn new(seed: u16) -> Self {
+        let mut s = Self {
+            link: Link::new("e220", seed).expect("a name that pipeattach has"),
+            decoder: Default::default(),
+            me: 0,
+            asked: false,
+            waiting: VecDeque::new(),
+            to_send: VecDeque::new(),
+            shown: VecDeque::new(),
+            pong: None,
             server: Server::default(),
             message: None,
-            pongs: VecDeque::new(),
-            send_at: 0,
-        }
-    }
-
-    pub fn arrived(&mut self, bytes: &[u8]) {
-        self.modem.transport().arrived.borrow_mut().extend(bytes);
-    }
-
-    /// Next bytes for USB, to be written in one go.
-    pub fn to_send(&mut self) -> Option<Vec<u8>> {
-        self.modem.transport().to_send.borrow_mut().pop_front()
-    }
-
-    /// Nothing goes on the air for this.
-    pub fn ask_status(&mut self, now: u64) -> bool {
-        self.modem.ask_status(now, MayLosePacket).is_ok()
-    }
-
-    /// Sends a ping, below IP: `home` on the other side answers. The answer
-    /// goes to `from`, so that must be our dongle's address. False if it is
-    /// too early for another packet.
-    pub fn ping(&mut self, now: u64, from: u8, to: u8, seq: u16, unix: u32) -> bool {
-        let target = Target::Address {
-            address: to as u16,
-            channel: self.modem.config().channel,
         };
-        let ping = Packet::ping(from, to, seq, unix).encode();
-        self.modem.send(now, target, &ping).is_ok()
-    }
-
-    /// Sends a beacon to everyone; `loraping --listen` counts them. False if it
-    /// is too early for another packet.
-    pub fn beacon(&mut self, now: u64, value: u8, seq: u16) -> bool {
-        let target = Target::Address {
-            address: BROADCAST,
-            channel: self.modem.config().channel,
-        };
-        let beacon = Beacon { value, seq }.encode();
-        self.modem.send(now, target, &beacon).is_ok()
+        s.set_me(0);
+        s
     }
 
     /// The number of our dongle. From then on the session answers what is sent
     /// to it.
     pub fn set_me(&mut self, me: u8) {
-        self.host.set_me(me);
+        self.me = me;
+        let [a, b, c] = ip::NET;
+        self.link.interface(Interface { address: [a, b, c, me], ipv6: false, ports: None });
     }
 
-    /// Sends a text as CoAP over IPv6; `poll` tells what became of it. False if
-    /// one is on its way, or it can't be sent.
+    pub fn arrived(&mut self, now: u64, bytes: &[u8]) {
+        // One by one, so that what comes out belongs to one radio packet.
+        for byte in bytes {
+            let mut frames = vec![];
+            let decoder = &mut self.decoder;
+            self.link.receive(now, &[*byte], &mut |b| decoder.feed(b, &mut |f| frames.push(f.to_vec())));
+            self.collect(now, frames);
+        }
+    }
+
+    /// Next bytes for USB, to be written in one go.
+    pub fn to_send(&mut self) -> Option<Vec<u8>> {
+        self.to_send.pop_front()
+    }
+
+    /// Takes a packet if there is nothing else to send.
+    fn send(&mut self, frame: Vec<u8>) -> bool {
+        let free = self.me != 0 && self.waiting.is_empty() && self.link.idle();
+        if free {
+            self.waiting.push_back(frame);
+        }
+        free
+    }
+
+    /// Pings a station. False if it is too early for another packet.
+    pub fn ping(&mut self, to: u8, seq: u16) -> bool {
+        let [a, b] = seq.to_be_bytes();
+        !matches!(to, 0 | ip::TO_ALL) && to != self.me && self.send(ip::echo(true, self.me, to, &[0xe2, 0x20, a, b]))
+    }
+
+    /// Sends a beacon to everyone, with our number as its value. False if it is
+    /// too early for another packet.
+    pub fn beacon(&mut self, unix: u32) -> bool {
+        let text = format!("{} {unix}\n", self.me);
+        self.send(ip::udp(self.me, ip::TO_ALL, BEACON_PORT, BEACON_PORT, text.as_bytes()))
+    }
+
+    /// Sends a text as CoAP; `poll` tells what became of it. False if one is on
+    /// its way, or it can't be sent.
     pub fn say(&mut self, to: u8, text: &[u8], random: u32, unix: u32) -> bool {
         let Some(text) = coap::printable(text) else { return false };
-        let me = self.host.me();
-        if self.message.is_some() || me == 0 || me == to || matches!(to, 0 | 255) {
+        if self.message.is_some() || self.me == 0 || self.me == to || matches!(to, 0 | ip::TO_ALL) {
             return false;
         }
         let post = Post { id: Some(random), written: unix, text };
@@ -169,164 +155,135 @@ impl Session {
         true
     }
 
-    /// Sends what is due. At most one packet: then the modem is busy.
-    fn send_next(&mut self, now: u64) -> Option<Shown> {
+    /// Call after `arrived`, and every 50 ms or so.
+    pub fn poll(&mut self, now: u64) -> Option<Shown> {
         if let Some((to, exchange)) = &mut self.message {
+            let to = *to;
             if exchange.dead(now) {
-                let to = *to;
                 self.message = None;
-                return Some(Shown::Said { to, result: Said::NoAnswer });
-            }
-            if exchange.due(now) && self.host.next().is_none() {
-                self.host.send_udp(*to, coap::PORT, coap::PORT, exchange.packet());
+                self.shown.push_back(Shown::Said { to, result: Said::NoAnswer });
+            } else if exchange.due(now) && self.waiting.is_empty() {
+                self.waiting.push_back(ip::udp(self.me, to, coap::PORT, coap::PORT, exchange.packet()));
                 exchange.sent(now);
             }
         }
-        if now < self.send_at {
+        while self.link.idle() {
+            let Some(frame) = self.waiting.pop_front() else { break };
+            self.link.send(now, &frame, kiss::encode(&frame));
+        }
+        if let Some(bytes) = self.link.next(now) {
+            self.link.sent(now);
+            // The question at the start stays between us and the modem.
+            if self.me != 0 || !self.asked {
+                self.to_send.push_back(bytes);
+            }
+            self.asked = true;
+        }
+        self.collect(now, vec![]);
+        self.shown.pop_front()
+    }
+
+    /// Takes what the link has for us; `frames` came as KISS.
+    fn collect(&mut self, now: u64, mut frames: Vec<Vec<u8>>) {
+        let (mut heard, mut rssi) = (None, None);
+        while let Some(event) = self.link.log() {
+            let text = match event {
+                Event::Ready(noise) => {
+                    self.shown.push_back(Shown::Status { noise });
+                    continue;
+                }
+                Event::NoAnswer => {
+                    self.shown.push_back(Shown::NoStatus);
+                    continue;
+                }
+                Event::Received { len, rssi: level, start } => {
+                    rssi = level;
+                    if let Some(p) = Packet::decode(&start).filter(|p| p.kind == Kind::Pong && p.to == self.me) {
+                        self.pong = Some((p.from, p.home_rssi, level));
+                        continue;
+                    }
+                    describe(len, &start)
+                }
+                Event::Damaged | Event::Incomplete(_) => "壊れた電波".into(),
+                Event::SameNumber(n) => format!("同じ番号 {n} の局がほかにいます"),
+                Event::PortClosed | Event::TooLong => continue,
+            };
+            heard = Some(Shown::Received { text, rssi });
+        }
+        frames.extend(std::iter::from_fn(|| self.link.take()));
+        for frame in frames {
+            if let Some(shown) = self.packet(now, &frame, rssi) {
+                // Says more about the same packet.
+                heard = None;
+                self.shown.push_back(shown);
+            }
+        }
+        self.shown.extend(heard);
+    }
+
+    /// An IP packet for the page.
+    fn packet(&mut self, now: u64, frame: &[u8], rssi: Option<i16>) -> Option<Shown> {
+        let (from, to, what) = ip::read(frame)?;
+        let mine = self.me != 0 && to == self.me;
+        match what {
+            What::Udp { port: BEACON_PORT, data, .. } if to == ip::TO_ALL => {
+                let (value, unix) = std::str::from_utf8(data).ok()?.trim().split_once(' ')?;
+                let value = value.parse().ok().filter(|v| *v < 16)?;
+                Some(Shown::Beacon { from, value, unix: unix.parse().ok()?, rssi })
+            }
+            What::Echo { request: true, body } if mine => {
+                self.waiting.push_back(ip::echo(false, to, from, body));
+                None
+            }
+            What::Echo { request: false, body: &[0xe2, 0x20, a, b, ..] } if mine => {
+                let (_, there, level) = self.pong.take().filter(|p| p.0 == from).unwrap_or((from, None, rssi));
+                Some(Shown::Pong { from, seq: u16::from_be_bytes([a, b]), there, rssi: level })
+            }
+            What::Udp { from_port, port: coap::PORT, data } if mine => self.coap(now, from, from_port, data, rssi),
+            _ => None,
+        }
+    }
+
+    fn coap(&mut self, now: u64, from: u8, port: u16, data: &[u8], rssi: Option<i16>) -> Option<Shown> {
+        if let Some(answer) = self.message.as_ref().filter(|m| m.0 == from).and_then(|m| m.1.answer(data)) {
+            self.message = None;
+            let result = if answer == Answer::Taken { Said::Taken } else { Said::Refused };
+            return Some(Shown::Said { to: from, result });
+        }
+        let status = rssi.map_or("rssi=none".into(), |r| format!("rssi={r}"));
+        let [a, b, c] = ip::NET;
+        let Handled::Request { reply, post } = self.server.receive(now, ([a, b, c, from], port), data, &status) else {
             return None;
-        }
-        let channel = self.modem.config().channel;
-        let target = |to: u8| Target::Address { address: to as u16, channel };
-        if let Some((_, p)) = self.pongs.front().filter(|p| now >= p.0) {
-            if self.modem.send(now, target(p.to), &p.encode()).is_ok() {
-                self.pongs.pop_front();
-            }
-        } else if let Some((to, b)) = self.host.next() {
-            if self.modem.send(now, target(to), b).is_ok() {
-                self.host.sent();
-            }
-        }
-        None
-    }
-
-    /// Call after `arrived`, and every 50 ms or so.
-    pub fn poll(&mut self, now: u64) -> Option<Shown> {
-        loop {
-            let Some(event) = self.modem.poll(now).ok()? else { return self.send_next(now) };
-            match event {
-                Event::Received { item, .. } => {
-                    self.send_at = now + GAP_MS;
-                    return Some(self.describe(item, now));
-                }
-                Event::Status(s) => {
-                    return Some(Shown::Status {
-                        noise: s.ambient_rssi,
-                    })
-                }
-                Event::NoStatus => return Some(Shown::NoStatus),
-                Event::Sent | Event::ChannelBusy => {}
-            }
-        }
-    }
-
-    fn describe(&mut self, item: Rx, now: u64) -> Shown {
-        let (text, rssi) = match item {
-            Rx::Packet(pong, rssi) if pong.kind == Kind::Pong => return Shown::Pong { pong, rssi },
-            Rx::Packet(p, rssi) => {
-                let (me, all) = (self.host.me(), p.to == EVERYONE);
-                if p.kind == Kind::Ping && me != 0 && (p.to == me || all) && self.pongs.len() < 4 {
-                    // Says that we know IPv6, to those who ask.
-                    let home_count = if p.home_count == SIX_KNOWN { SIX_KNOWN } else { 0 };
-                    let due = if all { now + turn_ms(me) } else { now };
-                    let pong = Packet { kind: Kind::Pong, from: me, to: p.from, home_rssi: rssi, home_count, ..p };
-                    self.pongs.push_back((due, pong));
-                }
-                let what = match p.kind {
-                    Kind::Ping => "ping",
-                    Kind::Pong => "返事",
-                    Kind::Ack => "受け取りの確認",
-                };
-                (format!("{}番 → {}番 {what} #{}", p.from, p.to, p.seq), rssi)
-            }
-            Rx::Text(t, rssi) => (
-                format!("{}番 → {}番 「{}」", t.from, t.to, printable(&t.text)),
-                rssi,
-            ),
-            Rx::Raw(raw) => {
-                let (data, level) = split_rssi(&raw);
-                if let Some(beacon) = Beacon::decode(data) {
-                    return Shown::Beacon { beacon, rssi: level };
-                }
-                match self.host.feed(data) {
-                    Heard::Other => {}
-                    heard => return self.ipv6(heard, level, now),
-                }
-                let text = match self.ip.feed(data) {
-                    Piece::Done { from, packet } => {
-                        format!("{from}番から IPパケット {}バイト", packet.len())
-                    }
-                    Piece::More | Piece::Useless => format!("{}番から IPパケットの一部", data[2]),
-                    // The short form of `ip::shorten`
-                    Piece::Other if data.starts_with(b"LC") && data.len() > 5 => {
-                        format!("{}番から 短縮IP {}バイト", data[2], data.len())
-                    }
-                    Piece::Other => {
-                        let hex: Vec<_> =
-                            data.iter().take(16).map(|b| format!("{b:02x}")).collect();
-                        format!("{}バイト: {}", data.len(), hex.join(" "))
-                    }
-                };
-                (text, level)
-            }
         };
-        Shown::Received { text, rssi }
+        if let Some(reply) = reply.filter(|_| self.waiting.len() < 8) {
+            self.waiting.push_back(ip::udp(self.me, from, coap::PORT, port, &reply));
+        }
+        post.map(|p| Shown::Received { text: format!("{from}番から 「{}」", printable(&p.text)), rssi })
     }
 }
 
-impl Session {
-    fn ipv6(&mut self, heard: Heard, rssi: Option<i16>, now: u64) -> Shown {
-        let text = match heard {
-            Heard::Other => String::new(),
-            Heard::Piece { from } => {
-                // The rest follows right away.
-                self.send_at = now + 1500;
-                format!("{from}番から IPv6の一部")
-            }
-            Heard::Ping { from } => format!("{from}番から IPv6のping。返事を送ります"),
-            Heard::Packet { from, protocol, len } => {
-                let what = match protocol {
-                    sixlowpan::ICMP => "ICMPv6",
-                    sixlowpan::TCP => "TCP",
-                    sixlowpan::UDP => "UDP",
-                    _ => "パケット",
-                };
-                format!("{from}番から IPv6 {what} {len}バイト")
-            }
-            Heard::Udp { from, port, to: coap::PORT, data } => {
-                if let Some((to, exchange)) = self.message.as_ref().filter(|m| m.0 == from) {
-                    if let Some(answer) = exchange.answer(&data) {
-                        let to = *to;
-                        self.message = None;
-                        let result = if answer == Answer::Taken { Said::Taken } else { Said::Refused };
-                        return Shown::Said { to, result };
-                    }
-                }
-                let status = rssi.map_or("rssi=none".into(), |r| format!("rssi={r}"));
-                let mut text = format!("{from}番から IPv6 CoAP {}バイト", data.len());
-                // The same names as `e220 home`: 1 for IPv6.
-                let peer = ([1, 0, 0, from], port);
-                if let Handled::Request { reply, post } = self.server.receive(now, peer, &data, &status) {
-                    if let Some(reply) = reply {
-                        self.host.send_udp(from, coap::PORT, port, &reply);
-                    }
-                    if let Some(post) = post {
-                        text = format!("{from}番から 「{}」 (IPv6)", printable(&post.text));
-                    }
-                }
-                text
-            }
-            Heard::Udp { from, to, data, .. } => {
-                format!("{from}番から IPv6 UDP ポート{to} {}バイト", data.len())
-            }
+/// `start` is the start of a radio packet, or of the same as KISS.
+fn describe(len: usize, start: &[u8]) -> String {
+    if let Some(p) = Packet::decode(start) {
+        let what = if p.kind == Kind::Ping { "ping" } else { "pingの返事" };
+        return match p.to {
+            ip::TO_ALL => format!("{}番 → 全員 {what}", p.from),
+            to => format!("{}番 → {to}番 {what}", p.from),
         };
-        Shown::Received { text, rssi }
     }
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        Self::new()
+    // C0 00, 4 bytes of flags, IP. Escapes come before the addresses at times;
+    // then only the length is shown.
+    if let Some(ip) = start.strip_prefix(&[0xc0, 0, 0, 0, 8, 0]).filter(|b| b.len() >= 20 && b[12..15] == ip::NET) {
+        let what = match ip[9] {
+            1 => "ICMP",
+            6 => "TCP",
+            17 => "UDP",
+            _ => "IP",
+        };
+        return format!("{}番 → {}番 {what} {len}バイト", ip[15], ip[19]);
     }
+    let hex: Vec<_> = start.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    format!("{len}バイト: {}", hex.join(" "))
 }
 
 /// Texts come from anyone: no control characters, and none that turn the
@@ -348,7 +305,7 @@ struct Page {
 
 thread_local! {
     static PAGE: RefCell<Page> =
-        RefCell::new(Page { session: Session::new(), buffer: [0; 1024], level: 0 });
+        RefCell::new(Page { session: Session::new(0), buffer: [0; 1024], level: 0 });
 }
 
 fn page<R>(f: impl FnOnce(&mut Page) -> R) -> R {
@@ -369,10 +326,10 @@ pub extern "C" fn buffer() -> *mut u8 {
     page(|p| p.buffer.as_mut_ptr())
 }
 
-/// Forgets everything. For a dongle that was just connected.
+/// Forgets everything. For a dongle that was just connected; `seed` is random.
 #[no_mangle]
-pub extern "C" fn start() {
-    page(|p| p.session = Session::new());
+pub extern "C" fn start(seed: u32) {
+    page(|p| p.session = Session::new(seed as u16));
 }
 
 /// Request `n` for the CH340 in the buffer: request, value and index, 16 bits
@@ -391,10 +348,10 @@ pub extern "C" fn setup(n: u32) -> u32 {
 
 /// The page put `len` bytes from USB in the buffer.
 #[no_mangle]
-pub extern "C" fn arrived(len: u32) {
+pub extern "C" fn arrived(now: f64, len: u32) {
     page(|p| {
         let n = (len as usize).min(p.buffer.len());
-        p.session.arrived(&p.buffer[..n]);
+        p.session.arrived(now as u64, &p.buffer[..n]);
     });
 }
 
@@ -404,30 +361,25 @@ pub extern "C" fn to_send() -> u32 {
     page(|p| p.session.to_send().map_or(0, |b| p.put(&b)))
 }
 
-#[no_mangle]
-pub extern "C" fn ask_status(now: f64) -> u32 {
-    page(|p| p.session.ask_status(now as u64) as u32)
-}
-
 /// 1 if the ping is on its way, 0 if it is too early for one.
 #[no_mangle]
-pub extern "C" fn ping(now: f64, from: u32, to: u32, seq: u32, unix: u32) -> u32 {
-    page(|p| p.session.ping(now as u64, from as u8, to as u8, seq as u16, unix) as u32)
+pub extern "C" fn ping(to: u32, seq: u32) -> u32 {
+    page(|p| (to < 255 && p.session.ping(to as u8, seq as u16)) as u32)
 }
 
 /// 1 if the beacon is on its way, 0 if it is too early for one.
 #[no_mangle]
-pub extern "C" fn beacon(now: f64, value: u32, seq: u32) -> u32 {
-    page(|p| p.session.beacon(now as u64, value as u8, seq as u16) as u32)
+pub extern "C" fn beacon(unix: u32) -> u32 {
+    page(|p| p.session.beacon(unix) as u32)
 }
 
-/// Our dongle's number, 1 to 254. Until then nothing is answered.
+/// Our dongle's number, 1 to 254. Until then nothing is sent.
 #[no_mangle]
 pub extern "C" fn set_me(me: u32) {
     page(|p| p.session.set_me(if me < 255 { me as u8 } else { 0 }))
 }
 
-/// Sends the text in the buffer to a station, over IPv6. 1 if it is on its way.
+/// Sends the text in the buffer to a station. 1 if it is on its way.
 #[no_mangle]
 pub extern "C" fn say(to: u32, len: u32, random: u32, unix: u32) -> u32 {
     page(|p| {
@@ -437,9 +389,9 @@ pub extern "C" fn say(to: u32, len: u32, random: u32, unix: u32) -> u32 {
 }
 
 /// 0: nothing. 1: received, `level` is the RSSI or 0. 2: status, `level` is
-/// the noise. 3: the modem doesn't answer. 4: beacon, the text is its value
-/// and number, `level` as for 1. 5: answer to a ping, the text is who sent it,
-/// to whom, its number, and how strong the ping was there (0: unknown).
+/// the noise. 3: the modem doesn't answer. 4: beacon, the text is who sent it,
+/// its value and when, `level` as for 1. 5: answer to our ping, the text is from
+/// whom, its number, and how strong the ping was there (0: unknown).
 /// 6: what became of our text: to whom, and 1 taken, 2 refused, 0 no answer.
 #[no_mangle]
 pub extern "C" fn poll(now: f64) -> u32 {
@@ -447,12 +399,11 @@ pub extern "C" fn poll(now: f64) -> u32 {
         let (kind, level, text) = match p.session.poll(now as u64) {
             None => return 0,
             Some(Shown::Received { text, rssi }) => (1, rssi.unwrap_or(0), text),
-            Some(Shown::Beacon { beacon: b, rssi }) => {
-                (4, rssi.unwrap_or(0), format!("{} {}", b.value, b.seq))
+            Some(Shown::Beacon { from, value, unix, rssi }) => {
+                (4, rssi.unwrap_or(0), format!("{from} {value} {unix}"))
             }
-            Some(Shown::Pong { pong: p, rssi }) => {
-                let there = p.home_rssi.unwrap_or(0);
-                (5, rssi.unwrap_or(0), format!("{} {} {} {there}", p.from, p.to, p.seq))
+            Some(Shown::Pong { from, seq, there, rssi }) => {
+                (5, rssi.unwrap_or(0), format!("{from} {seq} {}", there.unwrap_or(0)))
             }
             Some(Shown::Status { noise }) => (2, noise, String::new()),
             Some(Shown::NoStatus) => (3, 0, String::new()),
@@ -480,103 +431,110 @@ pub extern "C" fn level() -> i32 {
 mod tests {
     use super::*;
 
-    fn hex(s: &str) -> Vec<u8> {
-        s.split(' ')
-            .map(|b| u8::from_str_radix(b, 16).unwrap())
-            .collect()
-    }
-
-    /// As the modem delivers it in Strict Mode, with -57 dBm.
-    fn delivered(data: &[u8]) -> Vec<u8> {
-        let mut f = vec![data.len() as u8 + 4, 0xFF, 0xFF];
-        f.extend(data);
-        f.push(0xC7);
+    /// As the modem hands over what another one was given, with -57 dBm.
+    fn delivered(written: &[u8]) -> Vec<u8> {
+        let mut f = vec![written.len() as u8 + 1];
+        f.extend(&written[..2]);
+        f.extend(&written[3..]);
+        f.push(0xc7);
         f.push(f.iter().fold(0, |x, b| x ^ b));
         f
     }
 
-    fn texts(s: &mut Session, now: u64) -> Vec<String> {
-        std::iter::from_fn(|| s.poll(now))
-            .map(|e| match e {
-                Shown::Received { text, rssi } => {
-                    assert_eq!(rssi, Some(-57));
-                    text
-                }
-                other => panic!("{other:?}"),
-            })
-            .collect()
+    /// A session whose modem has answered with -120 dBm of noise.
+    fn session(me: u8) -> Session {
+        let mut s = Session::new(me as u16);
+        s.set_me(me);
+        assert_eq!(s.poll(0), None);
+        assert_eq!(s.to_send().unwrap(), [0xff, 0xff, 0xc1, 0xa0, 5]);
+        let mut reply = vec![11, 0xff, 0xff, 0xc1, 0xa0, 5, 0, 0, 9, 0x88, 0xc7];
+        reply.push(reply.iter().fold(0, |x, b| x ^ b));
+        s.arrived(10, &reply);
+        assert_eq!(s.poll(10), Some(Shown::Status { noise: -120 }));
+        s
     }
 
-    #[test]
-    fn shows_what_arrives() {
-        // From spec/protocol.md
-        let ping = delivered(&hex("4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0"));
-        let text = delivered(&hex("4c 52 13 03 01 ab cd 06 e5 85 ac e5 9c 92 4e 6a"));
-        let mut s = Session::new();
-        for (i, b) in ping.iter().chain(&text).enumerate() {
-            s.arrived(&[*b]);
-            if i + 1 == ping.len() {
-                assert_eq!(texts(&mut s, 0), ["3番 → 1番 ping #1"]);
+    /// 20 s in which each hears the other. What was shown, and how many packets
+    /// each has sent.
+    fn talk(s: &mut [Session; 2], now: &mut u64) -> ([Vec<Shown>; 2], [usize; 2]) {
+        let (mut shown, mut sent) = ([vec![], vec![]], [0, 0]);
+        for _ in 0..400 {
+            *now += 50;
+            for i in [0, 1] {
+                shown[i].extend(std::iter::from_fn(|| s[i].poll(*now)));
+                while let Some(out) = s[i].to_send() {
+                    sent[i] += 1;
+                    s[1 - i].arrived(*now, &delivered(&out));
+                }
             }
         }
-        assert_eq!(texts(&mut s, 0), ["3番 → 1番 「公園」"]);
-        let ip = e220::ip::split(&[0x45; 300], 2, 9, 197).unwrap();
-        ip.iter().for_each(|p| s.arrived(&delivered(p)));
-        assert_eq!(
-            texts(&mut s, 1),
-            ["2番から IPパケットの一部", "2番から IPパケット 300バイト"]
-        );
-        s.arrived(&delivered(&[1, 0xAB]));
-        assert_eq!(texts(&mut s, 2), ["2バイト: 01 ab"]);
+        (shown, sent)
     }
 
     #[test]
-    fn beacon() {
-        let mut s = Session::new();
-        // From spec/protocol.md
-        s.arrived(&delivered(&hex("56 96 12 34 0f 3d")));
-        let beacon = Beacon { value: 9, seq: 0x1234 };
-        assert_eq!(s.poll(0), Some(Shown::Beacon { beacon, rssi: Some(-57) }));
-        // Damaged: only its bytes are shown.
-        s.arrived(&delivered(&hex("56 96 12 35 0f 3d")));
-        assert_eq!(texts(&mut s, 1), ["6バイト: 56 96 12 35 0f 3d"]);
-    }
-
-    #[test]
-    fn sends_a_beacon() {
-        let mut s = Session::new();
-        assert!(s.beacon(0, 9, 0x1234));
-        assert_eq!(s.to_send(), Some(hex("ff ff 00 56 96 12 34 0f 3d")));
-        assert!(!s.beacon(100, 9, 0x1235), "the first is still on the air");
-        assert!(s.beacon(2000, 9, 0x1235));
+    fn a_beacon_is_heard_without_a_number() {
+        let mut s = [session(5), session(0)];
+        assert!(s[0].beacon(1_798_493_757) && !s[0].beacon(1));
+        let (shown, sent) = talk(&mut s, &mut 1000);
+        assert_eq!(shown[1], [Shown::Beacon { from: 5, value: 5, unix: 1_798_493_757, rssi: Some(-57) }]);
+        assert_eq!(sent, [1, 0]);
+        // As a computer sends it: with an id, and without a line end.
+        let text = [&[0xff, 0xff, 0, 0x83, 3, 255, 0xab, 0xcd][..], &[0x9c, 0x40, 0x13, 0x91, 0, 0], b"5 7"].concat();
+        s[1].arrived(30_000, &delivered(&text));
+        assert_eq!(s[1].poll(30_000), Some(Shown::Beacon { from: 3, value: 5, unix: 7, rssi: Some(-57) }));
     }
 
     #[test]
     fn ping_and_answer() {
-        let mut s = Session::new();
-        assert!(s.ping(0, 3, 1, 1, 0));
-        // To address 1 on channel 0; the packets are from spec/protocol.md
-        let ping = hex("00 01 00 4c 52 11 03 01 00 01 00 00 00 00 00 00 00 36 f0");
-        assert_eq!(s.to_send(), Some(ping));
-        assert!(!s.ping(100, 3, 1, 2, 0), "the first is still on the air");
-        s.arrived(&delivered(&hex("4c 52 12 01 03 00 01 6b 2f 2d b0 c7 00 07 4e f7")));
-        let Some(Shown::Pong { pong, rssi }) = s.poll(900) else { panic!() };
-        assert_eq!((pong.from, pong.to, pong.seq), (1, 3, 1));
-        assert_eq!((pong.home_rssi, rssi), (Some(-57), Some(-57)));
-        assert!(s.ping(5000, 3, 1, 2, 0));
+        let mut s = [session(3), session(1)];
+        assert!(s[0].ping(1, 7));
+        let (shown, sent) = talk(&mut s, &mut 1000);
+        assert_eq!(shown[0], [Shown::Pong { from: 1, seq: 7, there: Some(-57), rssi: Some(-57) }]);
+        assert_eq!(shown[1], [Shown::Received { text: "3番 → 1番 ping".into(), rssi: Some(-57) }]);
+        assert_eq!(sent, [1, 1]);
+        assert!(!s[0].ping(3, 8) && !s[0].ping(255, 8));
     }
 
     #[test]
-    fn status() {
-        let mut s = Session::new();
-        assert!(s.ask_status(1000));
-        assert_eq!(s.to_send().unwrap(), [0xFF, 0xFF, 0xC1, 0xA0, 5]);
-        let mut reply = vec![11, 0xFF, 0xFF, 0xC1, 0xA0, 5, 0, 0, 9, 0x88, 0xC7];
-        reply.push(reply.iter().fold(0, |x, b| x ^ b));
-        s.arrived(&reply);
-        assert_eq!(s.poll(1010), Some(Shown::Status { noise: -120 }));
-        assert!(s.ask_status(2000));
-        assert_eq!(s.poll(3000), Some(Shown::NoStatus));
+    fn without_a_number_nothing_is_sent() {
+        let mut s = [session(3), session(0)];
+        assert!(!s[1].ping(3, 1) && !s[1].beacon(1) && !s[1].say(3, b"x", 1, 0));
+        assert!(s[0].ping(1, 1));
+        assert_eq!(talk(&mut s, &mut 1000).1[1], 0);
+    }
+
+    #[test]
+    fn text() {
+        let (mut s, mut now) = ([session(3), session(2)], 1000);
+        assert!(s[0].say(2, "公園".as_bytes(), 0x1234_5678, 0) && !s[0].say(2, b"x", 1, 0));
+        let (shown, _) = talk(&mut s, &mut now);
+        assert_eq!(shown[0].last(), Some(&Shown::Said { to: 2, result: Said::Taken }));
+        assert_eq!(shown[1].last(), Some(&Shown::Received { text: "3番から 「公園」".into(), rssi: Some(-57) }));
+
+        // Nobody there.
+        assert!(s[0].say(9, b"x", 1, 0));
+        let end = (0..3000).find_map(|_| {
+            now += 50;
+            s[0].poll(now)
+        });
+        assert_eq!(end, Some(Shown::Said { to: 9, result: Said::NoAnswer }));
+    }
+
+    #[test]
+    fn a_silent_modem_is_noted() {
+        let mut s = Session::new(0);
+        assert_eq!(s.poll(0), None);
+        assert_eq!((s.poll(500), s.poll(1100)), (None, Some(Shown::NoStatus)));
+    }
+
+    #[test]
+    fn what_is_not_ours_is_named() {
+        let mut s = session(1);
+        s.arrived(100, &delivered(&[0xff, 0xff, 0, 1, 0xab]));
+        assert_eq!(s.poll(100), Some(Shown::Received { text: "2バイト: 01 ab".into(), rssi: Some(-57) }));
+        let frame = ip::udp(4, 2, 1000, 5000, b"x");
+        s.arrived(200, &delivered(&[&[0xff, 0xff, 0][..], &kiss::encode(&frame)].concat()));
+        assert_eq!(s.poll(200), Some(Shown::Received { text: "4番 → 2番 UDP 36バイト".into(), rssi: Some(-57) }));
     }
 
     #[test]
@@ -588,61 +546,5 @@ mod tests {
     fn setup_for_115200() {
         let s = ch340_setup(115_200);
         assert_eq!((s[1], s[2]), ((0x9A, 0x1312, 0xCC83), (0x9A, 0x0F2C, 8)));
-    }
-
-    /// Hands what one session wants to send to the other, as from station
-    /// `from`; both have all the time they want.
-    fn carry(a: &mut Session, b: &mut Session, now: &mut u64, all: &mut Vec<Shown>) {
-        for _ in 0..200 {
-            *now += 50;
-            all.extend(std::iter::from_fn(|| a.poll(*now)));
-            while let Some(out) = a.to_send() {
-                // Address and channel come first.
-                b.arrived(&delivered(&out[3..]));
-            }
-            all.extend(std::iter::from_fn(|| b.poll(*now)));
-            while let Some(out) = b.to_send() {
-                a.arrived(&delivered(&out[3..]));
-            }
-        }
-    }
-
-    #[test]
-    fn text_over_ipv6() {
-        let (mut a, mut b, mut now, mut all) = (Session::new(), Session::new(), 0, vec![]);
-        assert!(!a.say(2, b"x", 1, 0), "without a number");
-        a.set_me(3);
-        b.set_me(2);
-        assert!(a.say(2, "公園".as_bytes(), 0x1234_5678, 0) && !a.say(2, b"x", 1, 0));
-        carry(&mut a, &mut b, &mut now, &mut all);
-        let text = Shown::Received { text: "3番から 「公園」 (IPv6)".into(), rssi: Some(-57) };
-        assert_eq!(all, [text, Shown::Said { to: 2, result: Said::Taken }]);
-
-        // Nobody there.
-        assert!(a.say(9, b"x", 1, 0));
-        let end = (0..2000).find_map(|_| {
-            now += 50;
-            a.poll(now)
-        });
-        assert_eq!(end, Some(Shown::Said { to: 9, result: Said::NoAnswer }));
-    }
-
-    #[test]
-    fn answers_pings_with_its_number_only() {
-        let ping = Packet { home_count: SIX_KNOWN, ..Packet::ping(1, 3, 7, 0) }.encode();
-        let mut s = Session::new();
-        s.arrived(&delivered(&ping));
-        for t in 0..100 {
-            s.poll(t * 50);
-        }
-        assert_eq!(s.to_send(), None);
-        s.set_me(3);
-        s.arrived(&delivered(&ping));
-        for t in 100..200 {
-            s.poll(t * 50);
-        }
-        let pong = Packet::decode(&s.to_send().unwrap()[3..]).unwrap();
-        assert_eq!((pong.kind, pong.from, pong.to, pong.seq), (Kind::Pong, 3, 1, 7));
-        assert_eq!((pong.home_rssi, pong.home_count), (Some(-57), SIX_KNOWN));
     }
 }

@@ -6,10 +6,12 @@
 body{font:16px/1.5 system-ui,sans-serif;max-width:640px;margin:0 auto;padding:16px}
 h1{font-size:1.3rem;margin:0 0 8px}
 button{font:inherit;padding:12px 20px;min-height:48px;margin:0 4px 8px 0}
-#rate{font-size:5rem;line-height:1.1;font-weight:700}
-#ago{font-size:2rem}
-#rssi{font-size:1.6rem}
-#beacon p{margin:4px 0}
+.station{border:2px solid #8886;border-radius:8px;padding:8px 12px;margin:0 0 8px}
+.station.fresh{border-color:light-dark(#0a7d28,#5bd67a)}
+.station p{margin:0}
+.value{font-size:1.2rem}
+.value b{font-size:3.5rem;line-height:1.1;margin-right:.3em}
+.ago{font-size:1.6rem}
 #beacon,#count,#saved{font-variant-numeric:tabular-nums}
 input[type=number]{font:inherit;width:4em;padding:10px;margin-right:12px}
 input[type=text]{font:inherit;box-sizing:border-box;width:100%;padding:10px;margin-bottom:8px}
@@ -27,24 +29,20 @@ li{border-top:1px solid #8886;padding:8px 0}
 <button id="connect">ドングルをつなぐ</button>
 <p id="state" role="status">まだつないでいません</p>
 <div id="beacon">
-<p>ビーコンの受信率 (直近1分)</p>
-<p id="rate">--%</p>
-<p id="ago">まだ聞こえていません</p>
-<p id="rssi">--- dBm</p>
-<p id="total"></p>
+<p id="none">ビーコンはまだ聞こえていません</p>
 </div>
 <h2>ビーコンを送る</h2>
-<p><label><input id="send" type="checkbox"> 2秒おきに送る</label></p>
-<p id="sending" role="status">受ける側は、家のPCの e220 loraping --listen</p>
-<h2>loraping</h2>
+<p><label><input id="send" type="checkbox"> 約4秒おきに送る</label></p>
+<p id="sending" role="status">値は、下の「自分の番号」(1〜15) です</p>
+<h2>ping</h2>
 <p><label>自分の番号 <input id="me" type="number" min="1" max="254" inputmode="numeric"></label>
 <label>相手 <input id="peer" type="number" min="1" max="254" inputmode="numeric"></label></p>
 <button id="ping" disabled>ping</button> <label><input id="repeat" type="checkbox"> 5秒おきにくり返す</label>
-<p id="pong" role="status">自分の番号は、つないだドングルのラベルの番号です</p>
-<h2>文字を送る (IPv6)</h2>
+<p id="pong" role="status">自分の番号は、つないだドングルのラベルの番号です。受けるだけなら要りません</p>
+<h2>文字を送る</h2>
 <p><label for="text">上の「相手」の番号へ、40字まで</label><input id="text" type="text" maxlength="40"></p>
 <button id="say" disabled>送る</button>
-<p id="said" role="status">自分の番号を入れると、このスマホもIPv6の局になり、pingや文字を受け取れます</p>
+<p id="said" role="status">自分の番号を入れると、このスマホも lora0 の局になり、pingや文字を受け取れます</p>
 <p id="place">位置: まだ</p>
 <p><span id="count">0</span>個 受信 (ビーコン以外も含む)</p>
 <ul id="log"></ul>
@@ -54,8 +52,8 @@ li{border-top:1px solid #8886;padding:8px 0}
 <p id="saving" role="status"></p>
 <p><a href="https://github.com/ikegam/lora-e220">lora-e220</a></p>
 <script type="module">
-import { Dongle, choose, load } from './lora.js?5';
-import { Beacons, Pings, Sender, Store, csv } from './track.js?5';
+import { Dongle, choose, load } from './lora.js?6';
+import { Beacons, Pings, Sender, Store, csv } from './track.js?6';
 const rust = load();
 const store = Store.open();
 const $ = id => document.getElementById(id);
@@ -107,17 +105,37 @@ function stayAwake() {
 }
 document.addEventListener('visibilitychange', stayAwake);
 
+// Stations stay in the order in which they were first heard, so that nothing jumps.
+const cards = new Map();
 function refresh() {
-  const now = Date.now(), rate = beacons.rate(now);
-  if (rate === null) return;
-  $('rate').textContent = `${Math.round(rate * 100)}%`;
-  const s = Math.floor((now - beacons.last.at) / 1000);
-  $('ago').textContent = `最後に聞こえてから ${s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${s % 60}秒`}`;
-  $('total').textContent = `ビーコン ${beacons.received}個 受信、${beacons.missed}個 抜け`;
+  for (const s of beacons.list(Date.now())) {
+    const key = `${s.from} ${s.value}`;
+    let card = cards.get(key);
+    if (!card) {
+      $('none').hidden = true;
+      card = document.createElement('div');
+      for (const name of ['value', 'ago', 'more']) {
+        const p = document.createElement('p');
+        p.className = name;
+        card.append(p);
+      }
+      const b = document.createElement('b');
+      card.firstChild.append(b, document.createElement('span'));
+      $('beacon').append(card);
+      cards.set(key, card);
+    }
+    const sec = Math.floor(s.age / 1000);
+    const [value, ago, more] = card.children;
+    card.className = s.age < 15_000 ? 'station fresh' : 'station';
+    value.firstChild.textContent = `値${s.value}`;
+    value.lastChild.textContent = `${s.count}個`;
+    ago.textContent = `${sec < 60 ? `${sec}秒` : `${Math.floor(sec / 60)}分${sec % 60}秒`}前  ${s.rssi ? `${s.rssi}dBm` : '近すぎて測れません'}`;
+    more.textContent = `${s.from}番から。直近1分に${s.minute}個`;
+  }
 }
 setInterval(refresh, 1000);
 
-// Straight over the radio, below IP: whatever answers there is `e220 home`, not the network.
+// An IP ping; pipeattach makes it short, and on the other side answers it.
 const PING_EVERY_MS = 5000;
 const pings = new Pings();
 let pingAt = 0;
@@ -132,9 +150,10 @@ function ping() {
   if (!n) { $('repeat').checked = false; return pong('自分と相手の番号を、1〜254の違う数で入れてください', true); }
   if (!port || pings.waiting) return;
   const seq = pings.next();
-  if (!port.ping(n.me, n.peer, seq)) return pong('まだ送れません。もう一度押してください', true);
+  tellMe();
+  if (!port.ping(n.peer, seq)) return pong('まだ送れません。もう一度押してください', true);
   pingAt = performance.now();
-  pings.start(pingAt, n.me, n.peer, seq);
+  pings.start(pingAt, n.peer, seq);
   pong(`${n.peer}番の返事を待っています…`);
 }
 setInterval(() => {
@@ -152,7 +171,7 @@ for (const id of ['me', 'peer']) {
   $(id).onchange = () => { try { localStorage.setItem(`lora-${id}`, $(id).value); } catch { /* same */ } };
 }
 
-// The same as a `coap post` to that station, made by the driver in Rust.
+// The same as an `e220 coap post` to that station.
 let saying = false;
 function said(text, error = false) { $('said').textContent = text; $('said').className = error ? 'error' : ''; }
 function tellMe() { const n = $('me').valueAsNumber; port?.me(Number.isInteger(n) && n >= 1 && n <= 254 ? n : 0); }
@@ -180,11 +199,13 @@ setInterval(() => {
     $('sending').textContent = '下の「自分の番号」に、1〜15の数を入れてください'; $('sending').className = 'error';
     return;
   }
-  if (!port.beacon(me, sender.seq)) return;
-  const seq = sender.done(now);
-  $('sending').textContent = `${sender.sent}個 送信、最後は 値${me} #${seq}`; $('sending').className = '';
-  note(`ビーコンを送信 値${me} #${seq}`);
-  keep('beacon-sent', { value: me, seq });
+  tellMe();
+  const unix = Math.floor(Date.now() / 1000);
+  if (!port.beacon(unix)) return;
+  sender.done(now);
+  $('sending').textContent = `値${me}を${sender.sent}個 送信`; $('sending').className = '';
+  note(`ビーコンを送信 値${me}`);
+  keep('beacon-sent', { value: me, seq: unix });
 }, 100);
 
 async function run(link) {
@@ -213,16 +234,16 @@ async function run(link) {
     const rssi = level || null; // 0: too close to measure
     $('count').textContent = ++count;
     if (kind === 4) {
-      const [value, seq] = text.split(' ').map(Number);
-      beacons.add(Date.now(), seq);
-      $('rssi').textContent = level ? `${level} dBm` : '近すぎて測れません';
+      const [from, value, sent] = text.split(' ').map(Number);
+      // Buzzes when a station is heard for the first time, or again after a minute.
+      if (beacons.add(Date.now(), from, value, rssi)) navigator.vibrate?.([300, 150, 300]);
       refresh();
-      text = `ビーコン 値${value} #${seq}`;
-      keep('beacon', { rssi, value, seq });
+      text = `ビーコン 値${value} (${from}番)`;
+      keep('beacon', { rssi, value, seq: sent, peer: from });
     } else if (kind === 5) {
-      const [from, to, seq, there] = text.split(' ').map(Number);
-      const rtt = pings.answer(performance.now(), from, to, seq);
-      text = `${from}番 → ${to}番 返事 #${seq}`;
+      const [from, seq, there] = text.split(' ').map(Number);
+      const rtt = pings.answer(performance.now(), from, seq);
+      text = `${from}番からpingの返事`;
       if (rtt === null) keep('other', { rssi, text });
       else {
         const dbm = n => n ? `${n}dBm` : '不明';

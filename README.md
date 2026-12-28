@@ -14,7 +14,7 @@
 - 論文の原稿 (投稿前): [paper/main.pdf](paper/main.pdf)。`make -C paper` で図から作り直せる
 
 ## スマホで受信する
-[LoRa受信](https://ikegam.github.io/lora-e220/web/) をAndroidのChromeで開き、ドングルをUSBでつなぐ。アプリは要らない。ビーコンの受信率やpingの往復を見ながら歩き、位置つきの記録をCSVで取り出せる ([使い方](web/README.md))。
+[LoRa受信](https://ikegam.github.io/lora-e220/web/) をAndroidのChromeで開き、ドングルをUSBでつなぐ。アプリは要らない。ビーコンの個数やpingの往復を見ながら歩き、位置つきの記録をCSVで取り出せる ([使い方](web/README.md))。
 
 ## 実験
 | 期間 | 内容 |

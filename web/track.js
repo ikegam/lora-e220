@@ -1,41 +1,34 @@
 // What a walk needs: how many beacons arrive, where the phone is, and a record that outlives
 // the page. The record holds positions, so it stays in this browser (IndexedDB).
 
-// `e220 beacon send`: one every 2 s on average, give or take 10%.
-const PERIOD_MS = 2000, SHORTEST_MS = 1500, WINDOW_MS = 60_000;
+const WINDOW_MS = 60_000;
+export const NEWS_MS = 60_000;
 
+// Beacons by who sends them with which value. How often they are sent differs, so this counts
+// and doesn't give a share.
 export class Beacons {
-  received = 0;
-  missed = 0; // known only when the next one arrives
-  last = null;
-  #first = 0;
-  #times = [];
+  stations = new Map(); // "from value" -> { from, value, count, at, rssi, times }
 
-  add(now, seq) {
-    if (this.last) {
-      const step = (seq - this.last.seq) & 0xffff;
-      if (step === 0) return;
-      // More than can have been sent since: the sender was started again, with other numbers.
-      if (step <= (now - this.last.at) / SHORTEST_MS + 3) this.missed += step - 1;
-    } else this.#first = now;
-    this.received++;
-    this.last = { at: now, seq };
-    this.#times.push(now);
+  // True if it is news: the first one, or the first after a long silence.
+  add(at, from, value, rssi) {
+    const key = `${from} ${value}`;
+    const s = this.stations.get(key) ?? { from, value, count: 0, at: -Infinity, times: [] };
+    const news = at - s.at >= NEWS_MS;
+    this.stations.set(key, { ...s, count: s.count + 1, at, rssi, times: [...s.times, at].filter(t => t > at - WINDOW_MS) });
+    return news;
   }
 
-  // Share of the last minute's beacons that arrived, silence included. null before the first.
-  rate(now) {
-    if (!this.last) return null;
-    this.#times = this.#times.filter(t => t > now - WINDOW_MS);
-    const time = Math.min(WINDOW_MS, now - this.#first + PERIOD_MS);
-    return Math.min(1, this.#times.length * PERIOD_MS / time);
+  // For the screen, the one heard first on top.
+  list(now) {
+    return [...this.stations.values()].map(s => ({ ...s, age: now - s.at, minute: s.times.filter(t => t > now - WINDOW_MS).length }));
   }
 }
 
-// When to send which beacon, as `e220 beacon send` does.
+// When to send a beacon: every 4 s on average, give or take 10%, so that two senders don't
+// always meet.
+const PERIOD_MS = 4000;
 export class Sender {
   sent = 0;
-  seq = Math.floor(Math.random() * 0x10000);
   #next = 0;
   constructor(random = Math.random) { this.random = random; }
 
@@ -43,9 +36,6 @@ export class Sender {
   done(now) {
     this.sent++;
     this.#next = now + PERIOD_MS * (0.9 + 0.2 * this.random());
-    const seq = this.seq;
-    this.seq = (seq + 1) & 0xffff;
-    return seq;
   }
 }
 
@@ -66,11 +56,11 @@ export class Pings {
   #seq = Math.floor(Math.random() * 0x10000);
 
   next() { return this.#seq = (this.#seq + 1) & 0xffff; }
-  start(at, me, peer, seq) { this.sent++; this.waiting = { at, me, peer, seq }; }
+  start(at, peer, seq) { this.sent++; this.waiting = { at, peer, seq }; }
   // The round trip in ms if this is the answer we wait for.
-  answer(at, from, to, seq) {
+  answer(at, from, seq) {
     const w = this.waiting;
-    if (!w || w.peer !== from || w.me !== to || w.seq !== seq) return null;
+    if (!w || w.peer !== from || w.seq !== seq) return null;
     this.answered++;
     this.waiting = null;
     return Math.round(at - w.at);

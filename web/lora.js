@@ -76,7 +76,7 @@ export class Dongle {
   #buffer(n) { return new Uint8Array(this.rust.memory.buffer, this.rust.buffer(), n); }
 
   async open() {
-    this.rust.start();
+    this.rust.start(Math.random() * 0x10000 >>> 0);
     const setup = [];
     for (let n; (n = this.rust.setup(setup.length));) setup.push([...new Uint16Array(this.#buffer(n).slice().buffer)]);
     await this.link.open(setup);
@@ -88,23 +88,20 @@ export class Dongle {
     const failed = new Promise((_, reject) => { stop = reject; });
     const timer = setInterval(() => this.#step(show).catch(stop), TICK_MS);
     try {
-      this.rust.ask_status(performance.now());
       await Promise.race([failed, this.#receive(show)]);
     } finally { clearInterval(timer); }
   }
 
-  // Sent within TICK_MS. `from` is this dongle's own number. False: too early for another one.
-  ping(from, to, seq) {
-    return this.rust.ping(performance.now(), from, to, seq, Math.floor(Date.now() / 1000)) === 1;
-  }
+  // Sent within TICK_MS. False: too early for another one, or without our number.
+  ping(to, seq) { return this.rust.ping(to, seq) === 1; }
 
-  // To everyone, without an answer. False: too early for another one.
-  beacon(value, seq) { return this.rust.beacon(performance.now(), value, seq) === 1; }
+  // To everyone, without an answer; the value is our number. False: as for ping.
+  beacon(unix) { return this.rust.beacon(unix) === 1; }
 
-  // This dongle's number. From then on Rust answers what is sent to it, IPv6 too.
+  // This dongle's number. From then on Rust answers what is sent to it.
   me(n) { this.rust.set_me(n); }
 
-  // A text over IPv6; show() gets kind 6 when it is known what became of it.
+  // A text; show() gets kind 6 when it is known what became of it.
   say(to, text) {
     const bytes = new TextEncoder().encode(text);
     if (bytes.length > 1024) return false;
@@ -118,7 +115,7 @@ export class Dongle {
       for (let i = 0; i < bytes.length; i += 1024) {
         const part = bytes.subarray(i, i + 1024);
         this.#buffer(part.length).set(part);
-        this.rust.arrived(part.length);
+        this.rust.arrived(performance.now(), part.length);
       }
       await this.#step(show);
     }

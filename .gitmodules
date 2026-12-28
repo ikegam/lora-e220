@@ -1,3 +1,6 @@
 [submodule "mym5stack"]
 	path = mym5stack
 	url = https://github.com/ikegam/mym5stack.git
+[submodule "pipeattach"]
+	path = pipeattach
+	url = https://github.com/ikegam/pipeattach

@@ -29,11 +29,12 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 - [ ] 家からどこまで届くか ([Tab5で往復](exp/2026-12/12-neighborhood-walk.md)と[スマホで一方通行](exp/2026-12/16-phone-walk.md)は、1回ずつ完了。次は家側を屋外の高い所に出す)
 - [x] IPv6 (6LoWPAN) をPC、Tab5、スマホのページで話す ([設計](spec/stack.md#ipv6-6lowpan))
 - [ ] 6km先への一方通行 ([exp/15](exp/2026-12/15-one-way-beacon.md)、12/28)
+- [ ] 汎用のIF: tncattachのコードをそのまま使い、シリアルの無線をsudoなしで `lora0` にする ([exp/16](exp/2026-12/16-pipeattach.md)、コードは [`pipeattach`](https://github.com/ikegam/pipeattach))
 - [ ] 屋外での中継、省電力受信 (WOR)
 
 ## ライセンス
 © 2026 Hiroyuki Ikegami
 
-- プログラム (`*.rb` すべて、Rustの `e220/`): [MIT](LICENSE)。`mym5stack/` は別リポジトリのライセンスに従う
+- プログラム (`*.rb` すべて、Rustの `e220/`): [MIT](LICENSE)。`mym5stack/` と `pipeattach/` は別リポジトリのライセンスに従う
 - 実験記録、データ、写真 (`e220/`以外の`*.md`、`exp/` のプログラム以外): [CC BY 4.0](LICENSE-CC-BY-4.0)
 - 論文の原稿と図 (`paper/` のうち、プログラムと `data/` を除く): 学会への投稿を予定しているため、自由な利用は許可していない

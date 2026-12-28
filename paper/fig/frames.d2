@@ -1,53 +1,53 @@
-# Bytes of each packet on the air. LR and V: spec/protocol.md
+# Bytes of each packet on the air: tncattach, and src/modem/e220/ in pipeattach
 grid-columns: 1
 grid-gap: 26
 classes: {
   row: {label: ""; grid-rows: 1; grid-gap: 0; style: {stroke-width: 0; fill: transparent}}
-  n: {width: 80; height: 74; style: {fill: transparent; stroke-width: 0; font-size: 28; bold: true}}
+  n: {width: 110; height: 74; style: {fill: transparent; stroke-width: 0; font-size: 28; bold: true}}
   h: {height: 74; style: {fill: "#e8f1fb"; stroke: "#222222"; font-size: 24}}
   d: {height: 74; style: {fill: "#ffffff"; stroke: "#222222"; font-size: 24}}
 }
 r0: {
   class: row
-  n: "LI" {class: n}
-  f0: "L I\n2" {class: h; width: 100}
-  f1: "送信元\n1" {class: h; width: 110}
-  f2: "組\n1" {class: h; width: 110}
-  f3: "位置\n1" {class: h; width: 110}
-  f4: "IPパケットの一部\n〜190" {class: d; width: 470}
-  f5: "CRC\n2" {class: h; width: 110}
+  n: "KISS" {class: n}
+  f0: "C0 00\n2" {class: h; width: 100}
+  f1: "種別\n4" {class: h; width: 110}
+  f2: "IPパケット\n可変" {class: d; width: 560}
+  f3: "C0\n1" {class: h; width: 110}
 }
 r1: {
   class: row
-  n: "LC" {class: n}
-  f0: "L C\n2" {class: h; width: 100}
+  n: "短縮" {class: n}
+  f0: "形\n1" {class: h; width: 90}
   f1: "送信元\n1" {class: h; width: 110}
-  f2: "形\n1" {class: h; width: 110}
-  f3: "ポート\n0〜4" {class: h; width: 120}
-  f4: "データ\n可変" {class: d; width: 380}
-  f5: "CRC\n2" {class: h; width: 110}
-}
-r4: {
-  class: row
-  n: "L6" {class: n}
-  f0: "L 6\n2" {class: h; width: 100}
-  f1: "送信元\n1" {class: h; width: 110}
-  f2: "圧縮ヘッダー (分割も)\n6〜9 (UDP)" {class: h; width: 290}
-  f3: "データ\n可変" {class: d; width: 320}
-  f4: "CRC\n2" {class: h; width: 110}
+  f2: "宛先\n1" {class: h; width: 90}
+  f3: "ポートと検査和\n6 (UDP)" {class: h; width: 220}
+  f4: "データ\n可変" {class: d; width: 370}
 }
 r2: {
   class: row
-  n: "LR" {class: n}
-  f0: "L R\n2" {class: h; width: 100}
-  f1: "種類と局番号\n3" {class: h; width: 230}
-  f2: "連番、強さ、累計など\n9" {class: d; width: 500}
-  f3: "CRC\n2" {class: h; width: 110}
+  n: "分割" {class: n}
+  f0: "L I\n2" {class: h; width: 90}
+  f1: "送信元\n1" {class: h; width: 110}
+  f2: "組\n1" {class: h; width: 90}
+  f3: "位置\n1" {class: h; width: 90}
+  f4: "IPパケットの一部\n〜190" {class: d; width: 390}
+  f5: "CRC\n2" {class: h; width: 110}
 }
 r3: {
   class: row
-  n: "V" {class: n}
-  f0: "V\n1" {class: h; width: 100}
-  f1: "値、連番\n3" {class: d; width: 300}
-  f2: "CRC\n2" {class: h; width: 110}
+  n: "L6" {class: n}
+  f0: "L 6\n2" {class: h; width: 90}
+  f1: "送信元\n1" {class: h; width: 110}
+  f2: "圧縮ヘッダー (分割も)\n6〜9 (UDP)" {class: h; width: 290}
+  f3: "データ\n可変" {class: d; width: 280}
+  f4: "CRC\n2" {class: h; width: 110}
+}
+r4: {
+  class: row
+  n: "PING" {class: n}
+  f0: "L R\n2" {class: h; width: 90}
+  f1: "種類と局番号\n3" {class: h; width: 220}
+  f2: "連番、強さなど\n9" {class: d; width: 460}
+  f3: "CRC\n2" {class: h; width: 110}
 }

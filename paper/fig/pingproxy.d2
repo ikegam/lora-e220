@@ -2,8 +2,8 @@ shape: sequence-diagram
 *.style.font-size: 28
 (* -> *)[*].style.font-size: 28
 os: "Linux\n(ping)"
-net: "e220 net\n(2番)"
-peer: "e220 net\n(1番)"
+net: "pipeattach\n(2番)"
+peer: "pipeattach\n(1番)"
 os -> net: "Echo 1 (84バイト)"
 net -> peer: "PING (16バイト)"
 os -> net: "Echo 2"

@@ -29,9 +29,9 @@ File.open(File.join(dir, 'model.tsv'), 'w') do |f|
   end
 end
 
-# UDP to a known port: LI = 7 bytes + IP and UDP headers; LC = 6 bytes + one port;
-# L6 = 5 bytes + IPHC 2, UDP 7 (RFC 6282)
+# What UDP adds to its data: KISS frame 3, flags and type 4, IP and UDP 28; the
+# short form 9 (short.rs in pipeattach); L6 = 5 bytes + IPHC 2, UDP 7 (RFC 6282)
 File.open(File.join(dir, 'overhead.tsv'), 'w') do |f|
-  f.puts '# UDP data (bytes), LI (ms), LC with one port (ms), L6 (ms), at SF9'
-  (0..150).each { |n| f.puts [n, airtime(9, n + 35).round(1), airtime(9, n + 8).round(1), airtime(9, n + 14).round(1)].join("\t") }
+  f.puts '# UDP data (bytes), KISS (ms), short form (ms), L6 (ms), at SF9'
+  (0..150).each { |n| f.puts [n, airtime(9, n + 35).round(1), airtime(9, n + 9).round(1), airtime(9, n + 14).round(1)].join("\t") }
 end

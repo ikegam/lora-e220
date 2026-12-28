@@ -1,0 +1,23 @@
+# One library between two hosts. The widths have to add up to 900 in each row.
+classes: {
+  row: {label: ""; grid-rows: 1; grid-gap: 0; style: {stroke-width: 0; fill: transparent}}
+  h: {width: 450; height: 60; style: {fill: "#444444"; font-color: "#ffffff"; stroke: "#222222"; font-size: 24}}
+  a: {width: 450; height: 90; style: {fill: "#e9f6ec"; stroke: "#222222"; font-size: 24}}
+  w: {width: 900; height: 100; style: {fill: "#fff3dc"; stroke: "#222222"; font-size: 24}}
+}
+grid-columns: 1
+grid-gap: 0
+r0: {class: row
+  a: "Linux" {class: h}
+  b: "ファームウェア (実機は未確認)" {class: h}
+}
+r1: {class: row
+  a: "カーネルのTCP/IP\nTUN" {class: a}
+  b: "lwIPなどのIPスタック" {class: a}
+}
+r2: "共通のライブラリ (入出力、時計なし)\n時刻、受信バイト列、IP → 書くバイト列、IP、次の時刻" {class: w; style: {fill: "#a33020"; font-color: "#ffffff"}}
+r3: {class: row
+  a: "main.rs\ntncattachのKISSとシリアル" {class: a; style.fill: "#fff3dc"}
+  b: "kiss.rs\nUARTやUSBのドライバ" {class: a; style.fill: "#fff3dc"}
+}
+r4: "シリアルモデム" {class: w; height: 60; style.fill: "#f1ecf8"}

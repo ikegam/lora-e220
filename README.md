@@ -3,7 +3,7 @@
 冬休みプロジェクト。研究の柱は2本。
 
 1. **LoRaの特性調査**: 送信時間、混信、到達距離を実測する。M5Stack Tab5向けのアプリも作り、家からどこまで通信できるかを楽しむ
-2. **汎用のIF**: シリアルの先のモデムを、root権限なしで普通の `lora0` にする。tncattach、NetworkManager、systemdはそのまま使い、つなぎきれない所だけを足す。コードは別レポの [`pipeattach`](https://github.com/ikegam/pipeattach)、測定は [exp/19](exp/2026-12/19-pipeattach.md)
+2. **汎用のIF**: シリアルの先のモデムを、root権限なしで普通の `lora0` にする。tncattach、NetworkManager、systemdはそのまま使い、つなぎきれない所だけを調整で補う。コードは別レポの [`pipeattach`](https://github.com/ikegam/pipeattach)、測定は [exp/19](exp/2026-12/19-pipeattach.md)
 
 ![箱に並べた4台のLoRa USBドングル](exp/2026-12/photos/top.jpg)
 

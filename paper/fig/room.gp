@@ -31,6 +31,4 @@ set label "" at 425,370 point pt 5 ps 0.45 lc rgb "#444444"
 set label "開発用の机" at 450,370
 set arrow from 410,310 to 440,310 nohead ls 1
 set label "窓" at 450,310
-set arrow from 430,215 to 520,215 lc rgb "#222222" lw 1.5
-set label "北" at 535,215
 plot NaN

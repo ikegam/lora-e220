@@ -73,7 +73,7 @@ unix_ms,time_synced,event,seq,value,rssi_dbm,detail
 |---|---|
 | `start` / `stop` | 聞き始めた / やめた。電源が切れたときや再起動では `stop` がなく、次のファイルが `start` で始まる |
 | `connect` / `disconnect` | ドングルが使えるようになった / 外れた |
-| `beacon` | ビーコンを受けた |
+| `beacon` | ビーコンを受けた。`detail` が `udp` なら、`pipeattach` が送ったUDPのビーコンで、`seq` は送った時刻 (unix秒) の下16ビット |
 | `other` | ほかの電波。`detail` は16進 |
 | `alive` | ドングルがつながったまま聞いている。1分ごとで、`detail` は受けたビーコンの数。**この行がある時間だけを、聞いていた時間とみなす** |
 

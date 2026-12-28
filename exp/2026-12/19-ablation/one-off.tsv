@@ -1,0 +1,26 @@
+at	round	variant	ping_s	connect_s	total_s	resent	ok
+07:41:45	1	none	0.87	6.1	20.2	6	ok
+07:42:13	1	nowait	0.87	1.5	23.7	4	ok
+07:42:47	1	full-mss128	0.87	1.2	19.0	3	ok
+07:43:14	1	noshort	0.87	1.4	13.9	2	ok
+07:43:37	1	full	0.87	1.2	13.0	2	ok
+07:43:59	1	norepeat	0.87	1.2	12.6	2	ok
+07:44:24	2	nowait	-	1.2	28.4	4	ok
+07:45:02	2	full-mss128	0.87	1.2	19.0	3	ok
+07:45:29	2	norepeat	0.87	1.4	13.5	2	ok
+07:45:52	2	full	1.19	6.3	16.8	5	ok
+07:46:18	2	noshort	0.87	1.7	14.4	2	ok
+07:46:41	2	none	0.87	8.6	23.3	7	ok
+07:47:13	3	norepeat	0.87	1.2	13.2	2	ok
+07:47:35	3	full-mss128	0.87	1.2	30.9	6	ok
+07:48:15	3	noshort	0.87	1.4	14.2	2	ok
+07:48:38	3	nowait	0.87	1.2	23.0	4	ok
+07:49:09	3	none	0.87	8.6	23.3	7	ok
+07:49:42	3	full	0.87	6.3	18.1	5	ok
+07:50:09	4	noshort	1.0	1.4	13.9	2	ok
+07:50:31	4	none	0.87	6.9	31.3	7	ok
+07:51:11	4	norepeat	0.87	1.2	13.0	2	ok
+07:51:37	4	full-mss128	-	6.6	20.9	5	ok
+07:52:08	4	full	0.87	1.2	12.9	2	ok
+07:52:29	4	nowait	0.9	1.2	-	4	Timeout::Error
+end

@@ -1,0 +1,18 @@
+at	round	variant	ping_s	connect_s	total_s	resent	ok
+connects	1	full	1.2	4.8	4.8	4.8	4.8	4.8	4.8	4.8	5.1	4.8
+07:56:40	1	full	0.86	5.1	25.9	5	ok
+connects	1	fixed	1.2	4.8	8.3	5.8	6.4	10.8	5.9	5.8	4.2	10.8
+07:58:31	1	fixed	0.86	5.8	-	8	Timeout::Error
+connects	2	fixed	1.2	4.8	5.9	5.8	4.0	13.2	5.9	5.8	4.2	8.2
+08:00:36	2	fixed	1.21	3.5	27.9	5	ok
+connects	2	full	1.2	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8
+08:02:09	2	full	0.87	4.8	16.7	4	ok
+connects	3	full	1.2	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8
+08:03:32	3	full	0.87	4.8	16.5	4	ok
+connects	3	fixed	1.2	4.8	5.9	5.9	4.0	13.6	6.2	5.8	4.5	10.8
+08:05:12	3	fixed	0.87	5.8	-	8	Timeout::Error
+connects	4	fixed	1.2	4.8	7.5	3.5	7.2	3.5	7.2	3.5	7.2	3.8
+08:07:08	4	fixed	0.87	7.2	-	8	Timeout::Error
+connects	4	full	1.2	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8	4.8
+08:08:58	4	full	0.87	4.8	16.9	4	ok
+end

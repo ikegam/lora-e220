@@ -1,0 +1,47 @@
+--- a/src/modem/e220/mod.rs	2026-12-29 07:22:52.000000000 +0900
++++ b/src/modem/e220/mod.rs	2026-12-29 08:30:58.922482398 +0900
+@@ -37,7 +37,17 @@
+ const TO_ALL: u16 = 0xffff;
+ /// It seems to lose what it is receiving when it is written to. A round trip
+ /// of IP takes 1.4 to 1.7 s.
+-const ANSWER_MS: u64 = 2400;
++const ANSWER_MS: u64 = if off(b'w') { 0 } else { 2400 };
++/// Measurement only: what is switched off at build time, w s r.
++const fn off(what: u8) -> bool {
++    let list = match option_env!("OFF") { Some(l) => l.as_bytes(), None => b"" };
++    let mut i = 0;
++    while i < list.len() {
++        if list[i] == what { return true; }
++        i += 1;
++    }
++    false
++}
+ /// Between the end of a received packet and the next write.
+ const PAUSE_MS: u64 = 50;
+ const IPV4: [u8; 4] = [0, 0, 8, 0];
+@@ -174,10 +184,10 @@
+             return;
+         }
+         let frame = [&IPV4[..], &packet].concat();
+-        let short = short::shorten(&frame, net).filter(|s| s.len() <= MAX);
++        let short = short::shorten(&frame, net).filter(|s| !off(b's') && s.len() <= MAX);
+         if let Some(short) = short {
+             self.put(write(TO_ALL, &short, ANSWER_MS));
+-        } else if self.shaper.knows_short(to) {
++        } else if self.shaper.knows_short(to) && !(off(b's') && kiss::encode(&frame).len() <= MAX) {
+             self.pieces(to, ip::split(&packet, me, self.id as u8, MAX));
+         } else {
+             self.put(write(TO_ALL, &kiss::encode(&frame), ANSWER_MS));
+@@ -300,10 +310,10 @@
+         let Some(to) = self.station(&packet, 16).filter(|to| own && Some(*to) != me) else {
+             // To everyone, or to or from something behind a station.
+             let to_all = packet.first().is_some_and(|b| b >> 4 == 4) && packet.get(19) == Some(&255);
+-            let short = self.net().and_then(|net| short::shorten(frame, net)).filter(|s| s.len() <= MAX);
++            let short = self.net().and_then(|net| short::shorten(frame, net)).filter(|s| !off(b's') && s.len() <= MAX);
+             return self.put(write(TO_ALL, short.as_deref().unwrap_or(&kiss), if to_all { 0 } else { ANSWER_MS }));
+         };
+-        if self.repeats.check(now, &packet) {
++        if !off(b'r') && self.repeats.check(now, &packet) {
+             return;
+         }
+         if let Some(action) = self.shaper.outgoing(now, to, packet) {

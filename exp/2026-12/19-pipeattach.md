@@ -1,4 +1,4 @@
-# 16. tncattachをそのまま使い、調整代だけ足す (2026-12-28)
+# 19. tncattachをそのまま使い、調整代だけ足す (2026-12-28)
 
 シリアルの先の無線を、普通の `lora0` にする。KISSとシリアルは [tncattach](https://github.com/markqvist/tncattach) のコードを変えずに使い、つなぎきれない所だけをRustで足す。コードと使い方は別のレポジトリ [pipeattach](https://github.com/ikegam/pipeattach) (`pipeattach/`、submodule)。ここには測定を残す。
 

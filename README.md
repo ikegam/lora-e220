@@ -29,7 +29,7 @@ M5Stack Tab5向けのアプリも作り、家からどこまで通信できる�
 - [ ] 家からどこまで届くか ([Tab5で往復](exp/2026-12/12-neighborhood-walk.md)と[スマホで一方通行](exp/2026-12/16-phone-walk.md)は、1回ずつ完了。次は家側を屋外の高い所に出す)
 - [x] IPv6 (6LoWPAN) をPC、Tab5、スマホのページで話す ([設計](spec/stack.md#ipv6-6lowpan))
 - [ ] 6km先への一方通行 ([exp/15](exp/2026-12/15-one-way-beacon.md)、12/28)
-- [ ] 汎用のIF: tncattachのコードをそのまま使い、シリアルの無線をsudoなしで `lora0` にする ([exp/16](exp/2026-12/16-pipeattach.md)、コードは [`pipeattach`](https://github.com/ikegam/pipeattach))
+- [ ] 汎用のIF: tncattachのコードをそのまま使い、シリアルの無線をsudoなしで `lora0` にする ([exp/19](exp/2026-12/19-pipeattach.md)、コードは [`pipeattach`](https://github.com/ikegam/pipeattach))
 - [ ] 屋外での中継、省電力受信 (WOR)
 
 ## ライセンス

@@ -32,7 +32,9 @@
 - [x] IPv6 (6LoWPAN) をPC、Tab5、スマホのページで話す ([設計](spec/stack.md#ipv6-6lowpan))
 - [ ] 6km先への一方通行 ([exp/15](exp/2026-12/15-one-way-beacon.md)、12/28)
 - [x] 汎用のIFを、PC2台とE220の本物の電波で動かす ([exp/19](exp/2026-12/19-pipeattach.md))
-- [ ] pipeattachを、マイコン (Tab5) の実機と、2種類目のシリアルモデムで動かす
+- [x] pipeattachを、マイコン (Tab5) とスマホのブラウザで動かし、ビーコンを送受信する
+- [ ] Tab5の `lora0` でpingとTCPを試す
+- [ ] pipeattachを、2種類目のシリアルモデムで動かす
 - [ ] ビーコンと重なったときにTCPが止まるのを減らす
 - [ ] 屋外での中継、省電力受信 (WOR)
 

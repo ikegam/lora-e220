@@ -9,15 +9,15 @@ grid-columns: 1
 grid-gap: 0
 r0: {class: row
   a: "Linux" {class: h}
-  b: "ファームウェア (実機は未確認)" {class: h}
+  b: "ファームウェア (ESP32)" {class: h}
 }
 r1: {class: row
   a: "カーネルのTCP/IP\nTUN" {class: a}
   b: "lwIPなどのIPスタック" {class: a}
 }
-r2: "共通のライブラリ (入出力、時計なし)\n時刻、受信バイト列、IP → 書くバイト列、IP、次の時刻" {class: w; style: {fill: "#a33020"; font-color: "#ffffff"}}
+r2: "共通のライブラリ (入出力、時計なし。KISSはtncattach)\n時刻、受信バイト列、IP → 書くバイト列、IP、次の時刻" {class: w; style: {fill: "#a33020"; font-color: "#ffffff"}}
 r3: {class: row
-  a: "main.rs\ntncattachのKISSとシリアル" {class: a; style.fill: "#fff3dc"}
-  b: "kiss.rs\nUARTやUSBのドライバ" {class: a; style.fill: "#fff3dc"}
+  a: "main.rs\ntncattachのシリアル" {class: a; style.fill: "#fff3dc"}
+  b: "ファームウェアのコード\nUARTやUSBのドライバ" {class: a; style.fill: "#fff3dc"}
 }
 r4: "シリアルモデム" {class: w; height: 60; style.fill: "#f1ecf8"}

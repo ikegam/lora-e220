@@ -35,6 +35,7 @@
 - [x] pipeattachを、マイコン (Tab5) とスマホのブラウザで動かし、ビーコンを送受信する
 - [x] Tab5の `lora0` でpingとTCPを試す (通ったが遅い。直した版での測り直しはこれから)
 - [x] pipeattachを、2種類目のモデム (ソフトのモデムDire Wolf) で動かす ([exp/21](exp/2026-12/21-dire-wolf.md))
+- [x] pipeattachのモデムに、MODEM73 (音) とBluetoothを足す ([exp/22](exp/2026-12/22-modems.md))
 - [ ] pipeattachを、E220以外の本物のシリアルモデムで動かす
 - [x] ビーコンと重なったときにTCPが止まるのを減らす (届いた回数が2/6から6/6に)
 - [ ] 屋外での中継、省電力受信 (WOR)

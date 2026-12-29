@@ -26,7 +26,7 @@ E220-900T22S(JP) のUSBドングル4台で、00〜19を行った。機材と設�
 | 19 | [tncattachをそのまま使い、調整代だけ足す](19-pipeattach.md) | PC2台で動作。Tab5ともpingとTCPが通った。スマホのページはビーコンまで | `ping` は1.67秒から0.87秒、600バイトのTCPは53.5秒から9.4〜13.8秒になった (1回ずつ)。相手が2秒おきにビーコンを出していても、TCPの途中は休む直しで、届いた回数が2/6から6/6になった。調整を1つずつ外すと、はっきり効くのは「返事を待つ」 |
 | 20 | [軽いTCPで、1行ずつ命令を送る](20-line-shell.md) | 1回目は完了 | 1行の往復は約1.6秒。TLSで暗号と認証を付けても、接続に約12秒、1行の往復は約1.4秒。`ssh` は鍵の交換の途中で切れた |
 | 21 | [2種類目のモデム: Dire Wolf](21-dire-wolf.md) | ソフトのモデムと仮想の音声線で完了 | pipeattachを変えずに `ping` もTCPも全部届いた。本家の `tncattach` とも、どちら向きでもつながった。スピーカーとマイクでの空中は失敗 |
-| 22 | [pipeattachのモデムを増やす: MODEM73とBluetooth](22-modems.md) | 音の空中で `ping`、無音の線とBluetoothでTCP | スピーカーとマイクで `ping` が4/4。MODEM73のTCPは、調整ありで4/4 (29秒)、なしで0/4。BluetoothのTCPは32/32 |
+| 22 | [pipeattachのモデムを増やす: MODEM73とBluetooth](22-modems.md) | 音の空中で `ping`、無音の線とBluetoothでTCP | スピーカーとマイクで `ping` が4/4。MODEM73のTCPは、調整ありで4/4 (29秒)、なしで0/4。BluetoothのTCPは32/32。`bt0` としてsshも通る |
 
 ## このフォルダの中
 - `measure/`: 測定に使ったRubyのスクリプト。このフォルダで `ruby measure/link_test.rb` のように実行する。`lib/` はその共通部分

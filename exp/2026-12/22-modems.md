@@ -1,7 +1,7 @@
 # 22 pipeattachのモデムを増やす: MODEM73とBluetooth
 
 - 趣旨: 音のモデムとBluetoothを、pipeattachのモデムとして使えるようにする。どんな調整が要るかを測って決める
-- 条件: 2026-12-29。lagerとsession、同じ部屋。pipeattachは 800031c (音の空中とBluetoothの測定は、前の版 ee21e08 と `socat`)
+- 条件: 2026-12-29。lagerとsession、同じ部屋。pipeattachは 800031c (音のTCPと `bt0`。音の空中とBluetoothの測定は、前の版 ee21e08 と `socat`)
 - モデム: [MODEM73](https://github.com/RFnexus/modem73) (af5babb)。OFDMを使う、音のソフトのモデム。TCPのポートでKISSを話す
 
 ## 音で、空中を通す (MODEM73)
@@ -37,7 +37,18 @@
 | pipeattach | 20/20、平均40ミリ秒 | 10/10、0.1秒以下 | 5/5、1.5〜1.9秒 | 18.8秒 |
 | 本家のtncattach | 20/20、平均40ミリ秒 | 10/10、0.1秒以下 | 5/5、1.8〜2.0秒 | 18.0秒 |
 
-調整は要らなかった。この測定は `socat` で作ったシリアルポートを通した。そのあとpipeattachに `bluetooth:アドレス` を足し、`socat` なしで2台がつながることまで確かめた。その形でのIPはまだ。
+調整は要らなかった。この測定は `socat` で作ったシリアルポートを通した。そのあとpipeattachに `bluetooth:アドレス` を足し、`socat` をなくした。
+
+### 普通のインターフェース `bt0` として使う
+[`bt0.sh`](22-modems/bt0.sh) で両方のPCに入れた。`lora0` と同じく、NetworkManagerの接続とsystemdのユーザーサービスだけで、rootは要らない。`lora0` と同時に動く。
+
+| 試したこと | 結果 |
+|---|---|
+| `ping` (IPv4) | 10/10、平均41ミリ秒 |
+| `ping` (IPv6) | 5/5、平均31ミリ秒 |
+| ssh | つながった。ログインから終了まで0.6秒 (1回) |
+| sshで1MB | 3/3、22.8〜25.0秒 |
+| 片方のpipeattachを強制終了 | 約18秒で自動で戻った (1回) |
 
 ## 再現
 - [`silent.sh`](22-modems/silent.sh): 音を出さないMODEM73の試験。[`line.rb`](22-modems/line.rb) が、サウンドカードの代わりに無音も流し続ける

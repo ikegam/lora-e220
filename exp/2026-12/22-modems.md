@@ -50,6 +50,8 @@
 | sshで1MB | 3/3、22.8〜25.0秒 |
 | 片方のpipeattachを強制終了 | 約18秒で自動で戻った (1回) |
 
+`bt0` は1対1。RFCOMMは2台の間の線なので、`lora0` のように3台目が同じ電波を聞くことはない。増やすなら、相手ごとにインターフェースを作ってLinuxに中継させる (未確認)。BluetoothでIPを使うだけなら、Linuxに元からあるPANで足りる。ここで示したのは、pipeattachがLoRa以外のシリアルの線でも動くこと。
+
 ## 再現
 - [`silent.sh`](22-modems/silent.sh): 音を出さないMODEM73の試験。[`line.rb`](22-modems/line.rb) が、サウンドカードの代わりに無音も流し続ける
 - [`air.sh`](22-modems/air.sh): スピーカーとマイク。大きな音が鳴る

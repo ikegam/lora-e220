@@ -11,7 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 e220 = { path = "../../e220", default-features = false }
 # After a change there, push it and update `rev`.
-pipeattach = { git = "https://github.com/ikegam/pipeattach", rev = "5847f40b4947040bcd0fd0e9fca8f5f552714bc1" }
+pipeattach = { git = "https://github.com/ikegam/pipeattach", rev = "ee21e0838b2b60d858bdee751714a09456fbe6b0" }
 
 [profile.release]
 opt-level = "z"

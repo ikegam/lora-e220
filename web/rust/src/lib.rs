@@ -206,7 +206,7 @@ impl Session {
                 }
                 Event::Damaged | Event::Incomplete(_) => "壊れた電波".into(),
                 Event::SameNumber(n) => format!("同じ番号 {n} の局がほかにいます"),
-                Event::PortClosed | Event::TooLong => continue,
+                Event::PortClosed | Event::NotNow | Event::TooLong => continue,
             };
             heard = Some(Shown::Received { text, rssi });
         }

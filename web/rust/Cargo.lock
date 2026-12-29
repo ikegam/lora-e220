@@ -82,7 +82,7 @@ dependencies = [
 [[package]]
 name = "pipeattach"
 version = "0.1.0"
-source = "git+https://github.com/ikegam/pipeattach?rev=5847f40b4947040bcd0fd0e9fca8f5f552714bc1#5847f40b4947040bcd0fd0e9fca8f5f552714bc1"
+source = "git+https://github.com/ikegam/pipeattach?rev=ee21e0838b2b60d858bdee751714a09456fbe6b0#ee21e0838b2b60d858bdee751714a09456fbe6b0"
 dependencies = [
  "cc",
  "coap-lite",

@@ -18,13 +18,15 @@ test('from USB to the page', async () => {
     ...frame([0xff, 0xff, ...hex('81 03 ff 9c 40 13 91 00 00 35 20 37'), 0xa0]),
   ];
   const endpoints = ['in', 'out'].map(direction => ({ type: 'bulk', direction, endpointNumber: 2, packetSize: 32 }));
+  let asked; // the modem answers after the page has written, and reads end in their order
+  const answered = new Promise(r => { asked = r; });
   const dongle = new Dongle(new UsbLink({
     open: async () => {}, claimInterface: async () => {},
     configuration: { interfaces: [{ interfaceNumber: 0, alternate: { endpoints } }] },
     controlTransferOut: async s => { setup.push([s.request, s.value, s.index]); return { status: 'ok' }; },
-    transferOut: async (_, b) => { sent.push([...b]); return { status: 'ok' }; },
+    transferOut: async (_, b) => { sent.push([...b]); asked(); return { status: 'ok' }; },
     transferIn: async (_, n) => {
-      while (!sent.length) await new Promise(r => setTimeout(r, 5));
+      await answered;
       if (!bytes.length) throw new Error('unplugged');
       return { status: 'ok', data: new DataView(Uint8Array.from(bytes.splice(0, n)).buffer) };
     },
@@ -36,6 +38,20 @@ test('from USB to the page', async () => {
   assert.deepEqual(setup[1], [0x9a, 0x1312, 0xcc83]);
   assert.deepEqual(sent, [[0xff, 0xff, 0xc1, 0xa0, 5]]);
   assert.deepEqual(shown, [[2, '', -120], [1, '3番 → 1番 ping', -57], [4, '3 5 7', -96]]);
+});
+
+test('what arrives while the page sleeps is kept, in order', async () => {
+  const waiting = [];
+  const link = new UsbLink({ transferIn: () => new Promise((yes, no) => waiting.push({ yes, no })) });
+  link.in = { endpointNumber: 2, packetSize: 32 };
+  const first = link.read();
+  assert.equal(waiting.length, 64);
+  waiting.slice(0, 40).forEach((w, i) => w.yes({ status: 'ok', data: new DataView(Uint8Array.of(i).buffer) }));
+  waiting.slice(40).forEach(w => w.no(new Error('unplugged')));
+  const got = [...await first];
+  for (let i = 1; i < 40; i++) got.push(...await link.read());
+  assert.deepEqual(got, [...Array(40).keys()]);
+  await assert.rejects(link.read(), /unplugged/);
 });
 
 test('serial port on computers, USB on Android', async () => {

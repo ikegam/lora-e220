@@ -2,6 +2,9 @@
 // the CH340's settings are known only to the Rust side.
 const ID = { vendorId: 0x1a86, productId: 0x7523 };
 const TICK_MS = 50;
+// Reads kept waiting at the USB chip. The browser fills them even while the page itself sleeps
+// (another app in front); the chip alone keeps only about three beacons.
+const READS = 64;
 
 export async function load(url = new URL('e220.wasm', import.meta.url)) {
   // no-cache: asks whether it changed. An old one does not go with a new page.
@@ -42,7 +45,7 @@ export class SerialLink {
 }
 
 export class UsbLink {
-  constructor(device) { this.device = device; }
+  constructor(device) { this.device = device; this.reads = []; }
   async open(setup) {
     const d = this.device;
     await d.open();
@@ -59,7 +62,12 @@ export class UsbLink {
   }
   // One USB packet at a time, so that a full one never waits for a short one.
   async read() {
-    const r = await this.device.transferIn(this.in.endpointNumber, this.in.packetSize);
+    while (this.reads.length < READS) {
+      const read = this.device.transferIn(this.in.endpointNumber, this.in.packetSize);
+      read.catch(() => {}); // told when its turn comes
+      this.reads.push(read);
+    }
+    const r = await this.reads.shift();
     if (r.status === 'stall') { await this.device.clearHalt('in', this.in.endpointNumber); return new Uint8Array(); }
     return new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength);
   }

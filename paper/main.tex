@@ -22,13 +22,13 @@
 
 \begin{document}
 \begin{abstract}
-シリアル接続のモデムを，管理者権限なしで動くLinuxのIPネットワークインターフェースにするプログラム\code{pipeattach}を設計，実装した．方針は，既存の部品をそのままつなぎ，つなぎきれない部分だけを，測定に基づく調整で補うことである．KISS形式の処理には\code{tncattach}のコードを変更せずに使い，インターフェースの所有はNetworkManagerに，起動と復帰はsystemdに任せる．調整はモデムの種類ごとに分け，入出力と時計を持たないライブラリとし，ファームウェアでも同じソースを使える形にした．920\,MHz帯のLoRaモジュールでは，速度は両方向の合計で約1\,kbpsであり，書き込む時刻や衝突でパケットが失われた．そこで応答を待つ間の送信の抑制，ヘッダーの短縮，pingの代理応答などを足した．同じ部屋の2台のPCで，600バイトのTCP転送は調整なしで53.5秒，調整ありで9.4〜13.8秒，pingの往復は同じ順に1.67秒と約0.87秒であった．相手が2秒間隔で同報を送る間も，TCPの途中で同報を控えると，完了は6回中2回から6回に増えた．試行は少なく，モデムは1機種である．
+シリアル接続のモデムを，管理者権限なしで動くLinuxのIPネットワークインターフェースにするプログラム\code{pipeattach}を設計，実装した．方針は，既存の部品をそのままつなぎ，つなぎきれない部分だけを，測定に基づく調整で補うことである．KISS形式の処理には\code{tncattach}のコードを変更せずに使い，インターフェースの所有はNetworkManagerに，起動と復帰はsystemdに任せる．調整はモデムの種類ごとに分け，入出力と時計を持たないライブラリとし，ファームウェアでも同じソースを使える形にした．920\,MHz帯のLoRaモジュールでは，速度は両方向の合計で約1\,kbpsであり，書き込む時刻や衝突でパケットが失われた．そこで応答を待つ間の送信の抑制やヘッダーの短縮などを足した．同じ部屋の2台のPCで，600バイトのTCP転送は調整なしで53.5秒，調整ありで9.4〜13.8秒であった．相手が2秒間隔で同報を送る間も，TCPの途中で同報を控えると，完了は6回中2回から6回に増えた．KISSを話すソフトウェアのモデムでは，調整なしで動いた．試行は少なく，実機は1機種である．
 \end{abstract}
 \begin{keyword}
 シリアルモデム，ネットワークインターフェース，IP，LoRa，6LoWPAN
 \end{keyword}
 \begin{eabstract}
-We present pipeattach, which attaches a serial modem to Linux as an IP network interface without root privileges. It connects existing components unchanged: KISS code from tncattach, NetworkManager and systemd. Only adjustments that measurements showed to be necessary are added, per kind of modem, in a library without I/O or clock that firmware can share. With a 920 MHz LoRa module, waiting for answers and shorter headers, among others, cut a 600-byte TCP transfer from 53.5 s to 9.4--13.8 s. Holding back broadcasts during TCP raised completed transfers from 2 to 6 of 6. Trials were few, with one modem type.
+We present pipeattach, which attaches a serial modem to Linux as an IP network interface without root privileges. It connects existing components unchanged: KISS code from tncattach, NetworkManager and systemd. Adjustments shown necessary by measurements are added per kind of modem, in a library that firmware can share. With a 920 MHz LoRa module, waiting for answers and shorter headers, among others, cut a 600-byte TCP transfer from 53.5 s to 9.4--13.8 s. Holding back broadcasts during TCP raised completed transfers from 2 to 6 of 6. A software KISS modem needed none of them. Trials were few, with one hardware modem.
 \end{eabstract}
 \begin{ekeyword}
 serial modem, network interface, IP, LoRa, 6LoWPAN
@@ -309,6 +309,26 @@ E220を2台，同じ部屋に置き，調整を足しながら，600バイトの
 \subsection{対話的な利用}
 1行の命令を送り，1行の答えを受け取る使い方を，既存の\code{socat}と\code{openssl}だけで試した．暗号化しないTCPでは，1行の往復は中央値1.6秒（20回，最長6.0秒）であった．事前に共有した鍵によるTLS~1.3では，接続から最初の答えまでに12.1〜12.7秒（4回）かかり，そのあとの1行の往復は中央値1.4秒（19回，最長1.8秒）であった．暗号化しない測定はプログラムを改める前に行ったので，この差は暗号化の影響を示すものではない．TLSの鍵交換にはX25519を指定した．\code{openssl}の既定では耐量子の鍵交換を最初に送り，最初のメッセージが299バイトから1,483バイトに増える．このときは最初の答えまでに53秒かかった（1回）．sshは，1回の試行で，鍵交換の途中で切断された．
 
+\subsection{別の種類のモデム}\label{sec:direwolf}
+E220と性質の異なるモデムとして，アマチュア無線で使われるソフトウェアのモデムDire Wolf\cite{direwolf}を用いた．音声でデータを送り，擬似端末のシリアルポートでKISSを話す．1台のPCの中に2つの局を別々のネットワーク名前空間として作り，スピーカーを通さない仮想の音声線で結んだ．\code{pipeattach}は，KISSの設定のまま変更せずに使った．MTUは256バイトとした．
+
+600バイトのTCP転送の結果を表\ref{tab:direwolf}に示す．45回すべてが完了し，内容も一致した．本家の\code{tncattach}との間でも，どちらの向きでも転送できた．1200\,bpsでのpingは6回とも応答があった．
+
+\begin{table}[tb]
+\caption{Dire Wolfを用いたTCP転送（600バイト，IPv4）}\ecaption{TCP transfers through Dire Wolf (600 bytes, IPv4).}\label{tab:direwolf}
+\centering\footnotesize\tabcolsep=3pt
+\begin{tabular}{lllll}\hline
+受信側 & 送信側 & 速度 [bps] & 成功 & 時間 [s]\\\hline
+\code{pipeattach} & \code{pipeattach} & 9600 & 14/14 & 2.7〜5.4\\
+\code{tncattach} & \code{pipeattach} & 9600 & 10/10 & 2.6〜4.8\\
+\code{pipeattach} & \code{tncattach} & 9600 & 10/10 & 2.5〜5.0\\
+\code{tncattach} & \code{tncattach} & 9600 & 5/5 & 2.5〜5.0\\
+\code{pipeattach} & \code{pipeattach} & 1200 & 6/6 & 12.9〜21.4\\\hline
+\end{tabular}
+\end{table}
+
+E220のために足した調整は，どれも使っていない．Dire Wolfは，受け取ったパケットを自分でため，相手の送信が終わるのを待って送る．E220ではホストの側で行う制御を，このモデムは内部で行っている．ただし，音声線には雑音も損失もなく，無線機を通した結果ではない．
+
 \subsection{抜き差しと移植性}\label{sec:port}
 サービスの動作中にモデムを抜き，挿し直す操作を1回行った．\code{lora0}は挿してから約2秒で，操作なしに通信できる状態に戻った．
 
@@ -344,7 +364,7 @@ Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の�
 また，調整はIPの見え方を一部変える．CoAPの応答は最大で期限の分だけ古いことがあり，代理のpingは，相手の\code{pipeattach}の動作を示すが，相手のOSのICMP処理は確かめない．
 
 \subsection{汎用性の範囲}
-構成はシリアルのモデム一般を対象とするが，実機で確かめたのはE220の1機種である．KISSの設定は，模擬した回線でしか試していない．表\ref{tab:req}の調整のうち，どれが他のモデムにも必要かは，まだ分からない．モデム別の層のAPIが十分かどうかは，性質の異なる機種，特に送信の完了を通知する機種で確かめる必要がある．
+構成はシリアルのモデム一般を対象とするが，実機で確かめたのはE220の1機種である．\ref{sec:direwolf}節の結果では，送信の制御を内部で行うモデムに，表\ref{tab:req}の調整は要らなかった．調整をモデムの種類ごとに分けた構成は，この違いに合う．一方，雑音や損失のある回線で，どの調整が必要になるかは，まだ分からない．モデム別の層のAPIが十分かどうかは，別の実機，特に送信の完了を通知する機種で確かめる必要がある．
 
 \subsection{残る限界}
 全局が1つのチャンネルを分け合うため，局が増えるほど1局あたりの速度は下がる．空き確認は，互いに聞こえない局の間の衝突を防げない．同報を控えるのは，TCPで通信している局だけである．第三の局の送信とは今も重なりうるが，送信の時刻を局の間で調整する仕組みは持たない．
@@ -354,7 +374,7 @@ Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の�
 \section{むすび}
 シリアルのモデムをLinuxのIPネットワークインターフェースにするプログラム\code{pipeattach}を設計，実装した．\code{tncattach}，NetworkManager，systemdを変更せずにつなぎ，測定で必要と分かった調整だけをモデムの種類ごとに足した．約1\,kbpsのLoRaモジュールで，管理者権限なしにping，TCP，UDPを使え，600バイトのTCP転送は，少ない試行ながら53.5秒から9.4〜13.8秒になった．
 
-今後は，2機種目のモデムで同じソースが動くかを確かめる．また，マイコンの実機でのTCPと，第三の局の送信が重なる場合を改善し，約6\,km離れた2局の間での到達の測定を進める．実装\cite{pipeattach}と測定の記録\cite{repo}は公開している．
+今後は，別の実機のモデムで同じソースが動くかを確かめる．また，マイコンの実機でのTCPと，第三の局の送信が重なる場合を改善し，約6\,km離れた2局の間での到達の測定を進める．実装\cite{pipeattach}と測定の記録\cite{repo}は公開している．
 
 \begin{thebibliography}{99}
 \bibitem{raza} U. Raza, P. Kulkarni, and M. Sooriyabandara, ``Low power wide area networks: An overview,'' IEEE Commun. Surveys Tuts., vol.19, no.2, pp.855--873, 2017.
@@ -378,6 +398,7 @@ Tab5を持って住宅地を歩き，5秒ごとにPINGを送った．家側の�
 \bibitem{datasheet} クレアリンクテクノロジー，``E220-900T22S(JP) ver.\,2.0 データシート，'' Rev.\,1.0.2, 2024.
 \bibitem{repo} H. Ikegami, ``lora-e220,'' https://github.com/ikegam/lora-e220, 参照 Dec. 27, 2026.
 \bibitem{rfc7252} Z. Shelby, K. Hartke, and C. Bormann, ``The constrained application protocol (CoAP),'' RFC 7252, June 2014.
+\bibitem{direwolf} J. Langner, ``Dire Wolf,'' https://github.com/wb2osz/direwolf, 参照 Dec. 29, 2026.
 \bibitem{pipeattach} H. Ikegami, ``pipeattach,'' https://github.com/ikegam/pipeattach, 参照 Dec. 28, 2026.
 \end{thebibliography}
 

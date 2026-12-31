@@ -5,26 +5,32 @@ unset border; unset tics; unset grid; unset key
 set size ratio -1
 set xrange [0:760]; set yrange [0:610]
 box(n,a,b,c,d,col) = sprintf("set object %d rect from %d,%d to %d,%d fc rgb '%s' fs solid 1 border rgb '#444444' lw 1.5", n,a,b,c,d,col)
-eval box(1,8,450,215,605,"#fbf7ea")
-eval box(2,215,395,375,605,"#fbf7ea")
-eval box(3,8,285,165,450,"#eeeeee")
-eval box(4,165,285,375,450,"#ffffff")
-eval box(5,215,335,375,395,"#eeeeee")
-eval box(6,8,75,375,285,"#fbf7ea")
-eval box(7,8,15,215,75,"#ffffff")
-set object 2 front; set object 5 front
-set label "洋室" at 90,540 center front
-set label "洋室" at 305,540 center front
-set label "水回りなど" at 86,368 center front
-set label "廊下" at 270,310 center front
-set label "LDK" at 240,200 center front
-set label "バルコニー" at 112,45 center front
+eval box(1,8,432,208,583,"#fbf7ea")
+eval box(2,208,383,359,583,"#fbf7ea")
+eval box(3,8,282,158,432,"#eeeeee")
+eval box(4,208,332,359,383,"#eeeeee")
+set object 5 polygon from 158,432 to 208,432 to 208,332 to 359,332 to 359,282 to 158,282 to 158,432 fc rgb "#ffffff" fs solid 1 border rgb "#444444" lw 1.5
+set object 6 polygon from 8,282 to 307,282 to 307,163 to 359,163 to 359,16 to 208,16 to 208,70 to 8,70 to 8,282 fc rgb "#fbf7ea" fs solid 1 border rgb "#444444" lw 1.5
+eval box(7,307,163,359,282,"#dddddd")
+eval box(8,8,22,208,70,"#ffffff")
+set arrow from 208,163 to 307,163 nohead lc rgb "#444444" lw 1.5 front
+set label "洋室" at 108,508 center front
+set label "洋室" at 283,500 center front
+set label "水回りなど" at 83,357 center front
+set label "廊下" at 212,307 center front
+set label "台所" at 258,222 center front
+set label "階段" at 333,222 center front
+set label "LDK" at 108,176 center front
+set label "バルコニー" at 108,46 center front
 set style line 1 lc rgb blue lw 3
-set arrow from 50,75 to 200,75 nohead ls 1 front
-set arrow from 55,605 to 165,605 nohead ls 1 front
-set arrow from 250,605 to 345,605 nohead ls 1 front
-set label "" at 40,105 point pt 7 ps 0.5 lc rgb orange front
-set label "" at 235,425 point pt 5 ps 0.45 lc rgb "#444444" front
+set arrow from 62,70 to 188,70 nohead ls 1 front
+set arrow from 62,583 to 155,583 nohead ls 1 front
+set arrow from 213,583 to 314,583 nohead ls 1 front
+set arrow from 8,148 to 8,181 nohead ls 1 front
+set arrow from 247,16 to 276,16 nohead ls 1 front
+set arrow from 284,16 to 312,16 nohead ls 1 front
+set label "" at 40,100 point pt 7 ps 0.5 lc rgb orange front
+set label "" at 230,491 point pt 5 ps 0.45 lc rgb "#444444" front
 set label "" at 425,430 point pt 7 ps 0.5 lc rgb orange
 set label "ビーコンの局" at 450,430
 set label "" at 425,370 point pt 5 ps 0.45 lc rgb "#444444"

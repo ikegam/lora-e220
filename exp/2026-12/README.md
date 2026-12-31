@@ -27,7 +27,7 @@ E220-900T22S(JP) のUSBドングル4台で、00〜19を行った。機材と設�
 | 20 | [軽いTCPで、1行ずつ命令を送る](20-line-shell.md) | 1回目は完了 | 1行の往復は約1.6秒。TLSで暗号と認証を付けても、接続に約12秒、1行の往復は約1.4秒。`ssh` は鍵の交換の途中で切れた |
 | 21 | [2種類目のモデム: Dire Wolf](21-dire-wolf.md) | ソフトのモデムと仮想の音声線で完了 | pipeattachを変えずに `ping` もTCPも全部届いた。本家の `tncattach` とも、どちら向きでもつながった。スピーカーとマイクでの空中は失敗 |
 | 22 | [pipeattachのモデムを増やす: MODEM73とBluetooth](22-modems.md) | 音の空中で `ping`、無音の線とBluetoothでTCP | スピーカーとマイクで `ping` が4/4。MODEM73のTCPは、調整ありで4/4 (29秒)、なしで0/4。BluetoothのTCPは32/32。`bt0` としてsshも通る |
-| 23 | [IEEE 802.15.4でIPを運ぶ](23-ieee802154.md) | ESP32-C6を2本、屋内。6LoWPANで `ping` とTCP | `ping` が13ms、TCPが96〜112kbpsで12/12。USBの受信があふれると黙って捨てられるので、送り終わりを待つ |
+| 23 | [IEEE 802.15.4でIPを運ぶ](23-ieee802154.md) | ESP32-C6を3本、屋内。PC2台とTab5。6LoWPANで `ping` とTCP | `ping` が13ms、PC同士のTCPが96〜112kbpsで12/12、Tab5とも104〜110kbpsで4/4。USBの受信があふれると黙って捨てられるので、送り終わりを待つ |
 
 ## このフォルダの中
 - `measure/`: 測定に使ったRubyのスクリプト。このフォルダで `ruby measure/link_test.rb` のように実行する。`lib/` はその共通部分
